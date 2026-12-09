@@ -20,6 +20,13 @@ pub enum FanError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FanControl {
+    Auto,
+    FullSpeed,
+    Manual(FanLevel),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     pub fans: u8,
     pub sensors: u8,
@@ -51,6 +58,9 @@ impl Capabilities {
 pub trait FanBackend: Send + Sync {
     fn capabilities(&self) -> Result<Capabilities, FanError>;
     fn read(&self) -> Result<Snapshot, FanError>;
+    fn control(&self) -> Result<Option<FanControl>, FanError> {
+        Ok(None)
+    }
     fn set_auto(&self) -> Result<(), FanError>;
     fn set_level(&self, level: FanLevel) -> Result<(), FanError>;
     fn set_full_speed(&self) -> Result<(), FanError>;

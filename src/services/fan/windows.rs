@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -5,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::types::fan::{Celsius, FanLevel, Rpm, Sensor, Snapshot};
 
-use super::{Capabilities, FanBackend, FanError};
+use super::{Capabilities, FanBackend, FanControl, FanError};
 
 pub mod pawnio;
 
@@ -24,6 +25,7 @@ const FAN_SPEED: u8 = 0x84;
 
 const FAN_AUTO: u8 = 0x80;
 const FAN_FULL: u8 = 0x40;
+const FAN_MANUAL_MASK: u8 = 0x07;
 
 const MAX_RPM: u16 = 0x1FFF;
 const INVALID_TEMP: u8 = 128;
@@ -115,21 +117,20 @@ impl<P: PortIo> EcController<P> {
     }
 
     fn log_diagnostics(&self) {
-        let status = self
-            .io
-            .read(self.ctrl_port)
-            .map_or_else(|error| format!("error: {error}"), |value| format!("0x{value:02X}"));
+        let status = self.io.read(self.ctrl_port).map_or_else(
+            |error| format!("error: {error}"),
+            |value| format!("0x{value:02X}"),
+        );
         crate::debug_log!("ec: status port 0x{:04X} = {status}", self.ctrl_port);
         for base in (0_u16..256).step_by(16) {
             let mut line = format!("ec: {base:02X}:");
             let mut failed = false;
             for offset in base..base + 16 {
-                match u8::try_from(offset).map(|register| self.read(register)) {
-                    Ok(Ok(value)) => line.push_str(&format!(" {value:02X}")),
-                    _ => {
-                        line.push_str(" ??");
-                        failed = true;
-                    }
+                if let Ok(Ok(value)) = u8::try_from(offset).map(|register| self.read(register)) {
+                    write!(line, " {value:02X}").ok();
+                } else {
+                    line.push_str(" ??");
+                    failed = true;
                 }
             }
             crate::debug_log!("{line}");
@@ -216,6 +217,16 @@ impl<P: PortIo> EcController<P> {
             self.io.write(self.data_port, value)?;
             self.wait_for(FLAG_IBF, false)
         })
+    }
+}
+
+fn decode_control(raw: u8) -> FanControl {
+    if raw & FAN_AUTO != 0 {
+        FanControl::Auto
+    } else if raw & FAN_FULL != 0 {
+        FanControl::FullSpeed
+    } else {
+        FanControl::Manual(FanLevel::new(raw & FAN_MANUAL_MASK).unwrap_or_default())
     }
 }
 
@@ -306,6 +317,10 @@ impl<P: PortIo> FanBackend for WindowsBackend<P> {
             sensors: self.read_sensors()?,
             fan: self.read_fan()?,
         })
+    }
+
+    fn control(&self) -> Result<Option<FanControl>, FanError> {
+        Ok(Some(decode_control(self.ec.read(FAN)?)))
     }
 
     fn set_auto(&self) -> Result<(), FanError> {
@@ -614,6 +629,36 @@ mod tests {
 
         backend.set_auto().unwrap_or_else(|_| panic!("auto"));
         assert_eq!(ec.get(FAN), FAN_AUTO);
+    }
+
+    #[test]
+    fn control_decodes_register_value() {
+        let ec = FakeEc::new();
+        let backend = backend(&ec);
+
+        ec.set(FAN, FAN_AUTO);
+        assert_eq!(backend.control().ok().flatten(), Some(FanControl::Auto));
+
+        ec.set(FAN, FAN_FULL);
+        assert_eq!(
+            backend.control().ok().flatten(),
+            Some(FanControl::FullSpeed)
+        );
+
+        ec.set(FAN, 0x84);
+        assert_eq!(backend.control().ok().flatten(), Some(FanControl::Auto));
+
+        ec.set(FAN, 0x47);
+        assert_eq!(
+            backend.control().ok().flatten(),
+            Some(FanControl::FullSpeed)
+        );
+
+        ec.set(FAN, 3);
+        assert_eq!(
+            backend.control().ok().flatten(),
+            Some(FanControl::Manual(level(3)))
+        );
     }
 
     #[test]

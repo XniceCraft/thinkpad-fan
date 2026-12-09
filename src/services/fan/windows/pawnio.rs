@@ -399,7 +399,11 @@ fn is_thinkpad() -> bool {
 fn lossy(units: Option<&[u16]>) -> String {
     units.map_or_else(
         || "?".to_owned(),
-        |units| String::from_utf16_lossy(units).trim_end_matches('\0').to_owned(),
+        |units| {
+            String::from_utf16_lossy(units)
+                .trim_end_matches('\0')
+                .to_owned()
+        },
     )
 }
 
@@ -414,15 +418,8 @@ fn identity_is_thinkpad(manufacturer: Option<&[u16]>, names: &[Option<&[u16]>]) 
 fn open_bios_key(access: u32) -> Option<HKEY> {
     let subkey = to_wide(BIOS_KEY);
     let mut key: HKEY = null_mut();
-    let status = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            subkey.as_ptr(),
-            0,
-            access,
-            &raw mut key,
-        )
-    };
+    let status =
+        unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), 0, access, &raw mut key) };
     if status == 0 { Some(key) } else { None }
 }
 

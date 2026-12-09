@@ -6,11 +6,13 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task
 
 use crate::logic::failsafe::{Failsafe, Guard};
 use crate::logic::smart_curve;
-use crate::services::fan::{Capabilities, FanBackend, FanError, UnavailableBackend, probe};
+use crate::services::fan::{
+    Capabilities, FanBackend, FanControl, FanError, UnavailableBackend, probe,
+};
 use crate::types::fan::{Celsius, FanLevel, LogEntry, LogSource, Mode, Rpm, Snapshot};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
-const LOG_CAPACITY: usize = 100;
+const LOG_CAPACITY: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FanNotice {
@@ -57,6 +59,7 @@ pub struct FanProvider {
     failures: u8,
     failsafe: Failsafe,
     failsafe_engaged: bool,
+    control_held: bool,
     log: VecDeque<LogEntry>,
     _poll: Option<Task<()>>,
 }
@@ -107,6 +110,7 @@ impl FanProvider {
             failures: 0,
             failsafe: Failsafe::default_limits(),
             failsafe_engaged: false,
+            control_held: false,
             log: VecDeque::new(),
             _poll: poll,
         }
@@ -140,6 +144,11 @@ impl FanProvider {
         &self.log
     }
 
+    pub fn clear_log(&mut self, cx: &mut Context<Self>) {
+        self.log.clear();
+        cx.notify();
+    }
+
     pub fn current_level(&self) -> FanLevel {
         match self.mode {
             Mode::Manual => self.manual_level,
@@ -166,20 +175,33 @@ impl FanProvider {
         match self.write_mode(mode) {
             Ok(()) => {
                 self.mode = mode;
+                self.control_held = mode != Mode::Bios;
                 self.failsafe_engaged = false;
                 self.push_log(LogSource::Smart, format!("Set mode to {}", mode.label()));
                 Ok(())
             }
             Err(error) => {
-                self.backend.restore_safe();
-                self.mode = Mode::Bios;
-                self.push_log(
-                    LogSource::Fan,
-                    "Fan write failed · restored BIOS control".to_owned(),
-                );
+                self.restore_previous();
                 Err(error)
             }
         }
+    }
+
+    fn restore_previous(&mut self) {
+        if self.write_mode(self.mode).is_ok() {
+            self.push_log(
+                LogSource::Fan,
+                "Fan write failed · kept previous mode".to_owned(),
+            );
+            return;
+        }
+        self.backend.restore_safe();
+        self.mode = Mode::Bios;
+        self.control_held = false;
+        self.push_log(
+            LogSource::Fan,
+            "Fan write failed · restored BIOS control".to_owned(),
+        );
     }
 
     pub fn set_manual_level(
@@ -234,6 +256,31 @@ impl FanProvider {
         }
         self.evaluate_failsafe();
         self.apply_smart();
+        self.resync();
+    }
+
+    fn desired_control(&self) -> FanControl {
+        match self.mode {
+            Mode::Bios => FanControl::Auto,
+            Mode::Max => FanControl::FullSpeed,
+            Mode::Manual => FanControl::Manual(self.manual_level),
+            Mode::Smart => FanControl::Manual(self.smart_level),
+        }
+    }
+
+    fn resync(&mut self) {
+        if !self.control_held || self.mode == Mode::Bios || self.failsafe_engaged {
+            return;
+        }
+        match self.backend.control() {
+            Ok(Some(actual)) if actual == self.desired_control() => {}
+            Ok(Some(_)) => {
+                if self.write_mode(self.mode).is_err() {
+                    self.push_log(LogSource::Fan, "Fan re-assert failed".to_owned());
+                }
+            }
+            Ok(None) | Err(_) => {}
+        }
     }
 
     fn ingest(&mut self, snapshot: Snapshot) {
@@ -287,8 +334,15 @@ impl FanProvider {
         if self.mode == Mode::Bios {
             return;
         }
+        if self.mode == Mode::Max {
+            if self.backend.set_full_speed().is_err() {
+                self.push_log(LogSource::Fan, "Max re-assert failed".to_owned());
+            }
+            return;
+        }
         let restored = self.backend.set_auto().is_ok();
         self.mode = Mode::Bios;
+        self.control_held = false;
         self.failsafe_engaged = false;
         if restored {
             self.push_log(
@@ -411,13 +465,22 @@ mod tests {
     #[derive(Default)]
     struct FakeBackend {
         calls: Mutex<Vec<Call>>,
+        control: Mutex<Option<FanControl>>,
         fail_reads: bool,
+        fail_levels: bool,
     }
 
     impl FakeBackend {
         fn failing_reads() -> Self {
             Self {
                 fail_reads: true,
+                ..Self::default()
+            }
+        }
+
+        fn failing_levels() -> Self {
+            Self {
+                fail_levels: true,
                 ..Self::default()
             }
         }
@@ -430,6 +493,20 @@ mod tests {
 
         fn last_call(&self) -> Option<Call> {
             self.inner().last().copied()
+        }
+
+        fn set_control(&self, control: FanControl) {
+            *self
+                .control
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(control);
+        }
+
+        fn current_control(&self) -> Option<FanControl> {
+            *self
+                .control
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
         }
     }
 
@@ -448,23 +525,34 @@ mod tests {
             })
         }
 
+        fn control(&self) -> Result<Option<FanControl>, FanError> {
+            Ok(self.current_control())
+        }
+
         fn set_auto(&self) -> Result<(), FanError> {
             self.inner().push(Call::Auto);
+            self.set_control(FanControl::Auto);
             Ok(())
         }
 
         fn set_level(&self, level: FanLevel) -> Result<(), FanError> {
+            if self.fail_levels {
+                return Err(FanError::Io(std::io::Error::other("fake level failure")));
+            }
             self.inner().push(Call::Level(level.value()));
+            self.set_control(FanControl::Manual(level));
             Ok(())
         }
 
         fn set_full_speed(&self) -> Result<(), FanError> {
             self.inner().push(Call::FullSpeed);
+            self.set_control(FanControl::FullSpeed);
             Ok(())
         }
 
         fn restore_safe(&self) {
             self.inner().push(Call::Restore);
+            self.set_control(FanControl::Auto);
         }
     }
 
@@ -553,5 +641,69 @@ mod tests {
 
         fan.shutdown();
         assert_eq!(backend.last_call(), Some(Call::Restore));
+    }
+
+    #[test]
+    fn max_keeps_full_speed_after_read_failures() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.apply_mode(Mode::Max).ok();
+        for _ in 0..3 {
+            fan.apply_read(Err(FanError::Parse));
+        }
+        assert_eq!(fan.mode(), Mode::Max);
+        assert_eq!(backend.last_call(), Some(Call::FullSpeed));
+    }
+
+    #[test]
+    fn resync_reapplies_after_drift() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.apply_mode(Mode::Manual).ok();
+        backend.set_control(FanControl::Auto);
+        fan.apply_read(Ok(snapshot(40)));
+        assert_eq!(backend.last_call(), Some(Call::Level(4)));
+    }
+
+    #[test]
+    fn resync_skips_until_control_is_held() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        backend.set_control(FanControl::Auto);
+        fan.apply_read(Ok(snapshot(60)));
+        assert_eq!(backend.last_call(), None);
+    }
+
+    #[test]
+    fn failed_mode_keeps_previous() {
+        let backend = Arc::new(FakeBackend::failing_levels());
+        let mut fan = provider(&backend);
+
+        fan.apply_mode(Mode::Max).ok();
+        assert!(fan.apply_mode(Mode::Manual).is_err());
+        assert_eq!(fan.mode(), Mode::Max);
+        assert_eq!(backend.last_call(), Some(Call::FullSpeed));
+    }
+
+    #[test]
+    fn log_keeps_last_ten_entries() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        for index in 0..(LOG_CAPACITY + 3) {
+            fan.push_log(LogSource::Fan, index.to_string());
+        }
+
+        let messages: Vec<String> = fan
+            .log()
+            .iter()
+            .map(|entry| entry.message.to_string())
+            .collect();
+        assert_eq!(messages.len(), LOG_CAPACITY);
+        assert_eq!(messages.first().map(String::as_str), Some("12"));
+        assert_eq!(messages.last().map(String::as_str), Some("3"));
     }
 }

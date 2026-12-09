@@ -13,11 +13,7 @@ impl HomePage {
         let c = *cx.global::<AppTokens>();
         let fan = self.fan.read(cx);
         let level = fan.current_level();
-        let label: SharedString = match fan.mode() {
-            Mode::Manual => "Manual".into(),
-            Mode::Bios => "BIOS".into(),
-            Mode::Smart | Mode::Max => level.hex(),
-        };
+        let mode = fan.mode();
         let temperature = fan.hottest().map_or(0, Celsius::value);
         let max = fan.session_max().value();
         let rpm = fan.snapshot().fan;
@@ -43,7 +39,7 @@ impl HomePage {
                     .border_color(c.divider)
                     .child(fan_speed_column(rpm, c))
                     .child(divider(c))
-                    .child(fan_level_column(level, label, c)),
+                    .child(fan_level_column(level, mode, c)),
             )
     }
 
@@ -69,7 +65,7 @@ impl HomePage {
                     .border_color(c.divider)
                     .child(compact_fan_column("Fan", Some(rpm), c))
                     .child(divider(c))
-                    .child(compact_level_column(level, c)),
+                    .child(compact_level_column(level, fan.mode(), c)),
             )
     }
 }
@@ -186,8 +182,8 @@ fn fan_speed_row(name: &'static str, rpm: Option<Rpm>, c: AppTokens) -> impl Int
         )
 }
 
-fn fan_level_column(level: FanLevel, label: SharedString, c: AppTokens) -> impl IntoElement {
-    v_flex()
+fn fan_level_column(level: FanLevel, mode: Mode, c: AppTokens) -> impl IntoElement {
+    let column = v_flex()
         .w(size::fan_level_column())
         .flex_shrink_0()
         .pl(space::xxl())
@@ -199,7 +195,23 @@ fn fan_level_column(level: FanLevel, label: SharedString, c: AppTokens) -> impl 
                 .text_size(font_size::md())
                 .text_color(c.muted_foreground)
                 .child("Fan level"),
-        )
+        );
+    if matches!(mode, Mode::Bios) {
+        return column.child(
+            div()
+                .text_size(font_size::xxl())
+                .font_weight(font_weight::semibold())
+                .text_color(c.foreground)
+                .child("BIOS"),
+        );
+    }
+    let label: SharedString = match mode {
+        Mode::Manual => "Manual".into(),
+        Mode::Smart => level.hex(),
+        Mode::Max => "Max".into(),
+        Mode::Bios => "BIOS".into(),
+    };
+    column
         .child(
             h_flex()
                 .items_end()
@@ -256,8 +268,13 @@ fn compact_fan_column(name: &'static str, rpm: Option<Rpm>, c: AppTokens) -> imp
         )
 }
 
-fn compact_level_column(level: FanLevel, c: AppTokens) -> impl IntoElement {
-    v_flex()
+fn compact_level_column(level: FanLevel, mode: Mode, c: AppTokens) -> impl IntoElement {
+    let header: SharedString = match mode {
+        Mode::Max => "Max".into(),
+        Mode::Bios => "BIOS".into(),
+        Mode::Manual | Mode::Smart => format!("Level {}", level.hex()).into(),
+    };
+    let column = v_flex()
         .flex_1()
         .pl(space::xxl())
         .pr(space::xxl())
@@ -267,21 +284,24 @@ fn compact_level_column(level: FanLevel, c: AppTokens) -> impl IntoElement {
             div()
                 .text_size(font_size::md())
                 .text_color(c.muted_foreground)
-                .child(format!("Level {}", level.hex())),
-        )
-        .child(
-            h_flex()
-                .items_end()
-                .gap(space::sm())
-                .child(
-                    div()
-                        .text_size(font_size::xxl())
-                        .font_weight(font_weight::semibold())
-                        .text_color(c.foreground)
-                        .child(level.value().to_string()),
-                )
-                .child(level_bars(level, c)),
-        )
+                .child(header),
+        );
+    if matches!(mode, Mode::Bios) {
+        return column;
+    }
+    column.child(
+        h_flex()
+            .items_end()
+            .gap(space::sm())
+            .child(
+                div()
+                    .text_size(font_size::xxl())
+                    .font_weight(font_weight::semibold())
+                    .text_color(c.foreground)
+                    .child(level.value().to_string()),
+            )
+            .child(level_bars(level, c)),
+    )
 }
 
 fn rpm_text(rpm: Option<Rpm>) -> SharedString {
@@ -295,7 +315,7 @@ fn level_bars(level: FanLevel, c: AppTokens) -> impl IntoElement {
     h_flex()
         .gap(space::xs())
         .children((0..FanLevel::COUNT).map(move |value| {
-            let filled = value < level.value();
+            let filled = value <= level.value();
             div()
                 .w(size::level_bar_width())
                 .h(size::level_bar_height())

@@ -287,8 +287,8 @@ pub mod size {
         px(scaled(40.0))
     }
 
-    pub fn manual_input_width() -> Pixels {
-        px(scaled(72.0))
+    pub fn stepper_value() -> Pixels {
+        px(scaled(36.0))
     }
 
     pub fn mode_button() -> Pixels {
