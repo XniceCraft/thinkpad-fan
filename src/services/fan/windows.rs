@@ -1,4 +1,5 @@
 use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,10 @@ const INVALID_TEMP: u8 = 128;
 
 const TIMEOUT: Duration = Duration::from_millis(1000);
 const POLL: Duration = Duration::from_millis(1);
+const DRAIN_LIMIT: usize = 4;
+const FAN_READ_ATTEMPTS: usize = 6;
+const FAN_RETRY_DELAY: Duration = Duration::from_millis(20);
+const CPU_TEMP: u8 = 0x78;
 
 const SENSOR_REGISTERS: [(u8, &str); 12] = [
     (0x78, "cpu"),
@@ -46,8 +51,8 @@ const SENSOR_REGISTERS: [(u8, &str); 12] = [
 ];
 
 pub trait PortIo: Send + Sync {
-    fn read(&self, port: u16) -> u8;
-    fn write(&self, port: u16, value: u8);
+    fn read(&self, port: u16) -> Result<u8, FanError>;
+    fn write(&self, port: u16, value: u8) -> Result<(), FanError>;
 
     fn allows(&self, _port: u16) -> bool {
         true
@@ -63,17 +68,84 @@ pub struct EcController<P: PortIo> {
 
 impl<P: PortIo> EcController<P> {
     pub fn new(io: P) -> Self {
-        let (ctrl_port, data_port) = LAYOUTS
+        let candidates: Vec<(u16, u16)> = LAYOUTS
             .iter()
             .copied()
-            .find(|(ctrl, _)| io.allows(*ctrl))
+            .filter(|(ctrl, data)| io.allows(*ctrl) && io.allows(*data))
+            .collect();
+        let (ctrl_port, data_port) = candidates
+            .first()
+            .copied()
             .unwrap_or((CTRL_PORT, DATA_PORT));
-        Self {
+        let mut ec = Self {
             io,
             ctrl_port,
             data_port,
             lock: Mutex::new(()),
+        };
+        if candidates.len() > 1 {
+            ec.select_layout(&candidates);
         }
+        ec
+    }
+
+    fn select_layout(&mut self, candidates: &[(u16, u16)]) {
+        for (index, &(ctrl, data)) in candidates.iter().enumerate() {
+            self.ctrl_port = ctrl;
+            self.data_port = data;
+            match self.layout_looks_valid() {
+                Ok(()) => {
+                    crate::debug_log!("ec: using ports ctrl 0x{ctrl:04X} data 0x{data:04X}");
+                    return;
+                }
+                Err(error) => {
+                    crate::debug_log!(
+                        "ec: ports ctrl 0x{ctrl:04X} data 0x{data:04X} rejected: {error}"
+                    );
+                    if index == 0 {
+                        self.log_diagnostics();
+                    }
+                }
+            }
+        }
+        let (ctrl, data) = candidates[0];
+        self.ctrl_port = ctrl;
+        self.data_port = data;
+        crate::debug_log!("ec: no layout looked valid, defaulting to ctrl 0x{ctrl:04X}");
+    }
+
+    fn log_diagnostics(&self) {
+        let status = self
+            .io
+            .read(self.ctrl_port)
+            .map_or_else(|error| format!("error: {error}"), |value| format!("0x{value:02X}"));
+        crate::debug_log!("ec: status port 0x{:04X} = {status}", self.ctrl_port);
+        for base in (0_u16..256).step_by(16) {
+            let mut line = format!("ec: {base:02X}:");
+            let mut failed = false;
+            for offset in base..base + 16 {
+                match u8::try_from(offset).map(|register| self.read(register)) {
+                    Ok(Ok(value)) => line.push_str(&format!(" {value:02X}")),
+                    _ => {
+                        line.push_str(" ??");
+                        failed = true;
+                    }
+                }
+            }
+            crate::debug_log!("{line}");
+            if failed {
+                break;
+            }
+        }
+    }
+
+    fn layout_looks_valid(&self) -> Result<(), FanError> {
+        let raw = self.read(CPU_TEMP)?;
+        if raw == 0 || raw >= INVALID_TEMP {
+            crate::debug_log!("ec: probe read cpu temperature 0x{raw:02X}");
+            return Err(FanError::Parse);
+        }
+        Ok(())
     }
 
     fn guard(&self) -> MutexGuard<'_, ()> {
@@ -83,7 +155,7 @@ impl<P: PortIo> EcController<P> {
     fn wait_for(&self, mask: u8, set: bool) -> Result<(), FanError> {
         let deadline = Instant::now() + TIMEOUT;
         loop {
-            let value = self.io.read(self.ctrl_port);
+            let value = self.io.read(self.ctrl_port)?;
             if ((value & mask) != 0) == set {
                 return Ok(());
             }
@@ -101,50 +173,104 @@ impl<P: PortIo> EcController<P> {
         }
     }
 
-    pub fn read(&self, offset: u8) -> Result<u8, FanError> {
+    fn drain(&self) {
+        for _ in 0..DRAIN_LIMIT {
+            match self.io.read(self.ctrl_port) {
+                Ok(status) if status & FLAG_OBF != 0 => {
+                    let _ = self.io.read(self.data_port);
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn transaction<T>(&self, run: impl FnOnce() -> Result<T, FanError>) -> Result<T, FanError> {
         let _guard = self.guard();
-        self.wait_for(FLAG_IBF | FLAG_OBF, false)?;
-        self.io.write(self.ctrl_port, CMD_READ);
-        self.wait_for(FLAG_IBF, false)?;
-        self.io.write(self.data_port, offset);
-        self.wait_for(FLAG_IBF, false)?;
-        self.wait_for(FLAG_OBF, true)?;
-        Ok(self.io.read(self.data_port))
+        self.drain();
+        let result = run();
+        if result.is_err() {
+            self.drain();
+        }
+        result
+    }
+
+    pub fn read(&self, offset: u8) -> Result<u8, FanError> {
+        self.transaction(|| {
+            self.wait_for(FLAG_IBF, false)?;
+            self.io.write(self.ctrl_port, CMD_READ)?;
+            self.wait_for(FLAG_IBF, false)?;
+            self.io.write(self.data_port, offset)?;
+            self.wait_for(FLAG_IBF, false)?;
+            self.wait_for(FLAG_OBF, true)?;
+            self.io.read(self.data_port)
+        })
     }
 
     pub fn write(&self, offset: u8, value: u8) -> Result<(), FanError> {
-        let _guard = self.guard();
-        self.wait_for(FLAG_IBF | FLAG_OBF, false)?;
-        self.io.write(self.ctrl_port, CMD_WRITE);
-        self.wait_for(FLAG_IBF, false)?;
-        self.io.write(self.data_port, offset);
-        self.wait_for(FLAG_IBF, false)?;
-        self.io.write(self.data_port, value);
-        self.wait_for(FLAG_IBF, false)?;
-        Ok(())
+        self.transaction(|| {
+            self.wait_for(FLAG_IBF, false)?;
+            self.io.write(self.ctrl_port, CMD_WRITE)?;
+            self.wait_for(FLAG_IBF, false)?;
+            self.io.write(self.data_port, offset)?;
+            self.wait_for(FLAG_IBF, false)?;
+            self.io.write(self.data_port, value)?;
+            self.wait_for(FLAG_IBF, false)
+        })
     }
 }
 
 pub struct WindowsBackend<P: PortIo> {
     ec: EcController<P>,
+    last_fan: AtomicU16,
+    fan_invalid: AtomicBool,
 }
 
 impl<P: PortIo> WindowsBackend<P> {
     pub fn new(io: P) -> Self {
         Self {
             ec: EcController::new(io),
+            last_fan: AtomicU16::new(0),
+            fan_invalid: AtomicBool::new(false),
         }
     }
 
+    fn sample_fan(&self, high_first: bool) -> Result<Option<u16>, FanError> {
+        let (low, high) = if high_first {
+            let high = self.ec.read(FAN_SPEED + 1)?;
+            let low = self.ec.read(FAN_SPEED)?;
+            let confirm = self.ec.read(FAN_SPEED + 1)?;
+            if high != confirm {
+                return Ok(None);
+            }
+            (low, high)
+        } else {
+            let low = self.ec.read(FAN_SPEED)?;
+            let high = self.ec.read(FAN_SPEED + 1)?;
+            let confirm = self.ec.read(FAN_SPEED)?;
+            if low != confirm {
+                return Ok(None);
+            }
+            (low, high)
+        };
+        let raw = (u16::from(high) << 8) | u16::from(low);
+        Ok((raw <= MAX_RPM).then_some(raw))
+    }
+
     fn read_fan(&self) -> Result<Rpm, FanError> {
-        let low = self.ec.read(FAN_SPEED)?;
-        let high = self.ec.read(FAN_SPEED + 1)?;
-        let raw = u16::from(high) << 8 | u16::from(low);
-        if raw > MAX_RPM {
-            crate::debug_log!("ec: invalid fan speed 0x{raw:04X}");
-            return Err(FanError::Parse);
+        for attempt in 0..FAN_READ_ATTEMPTS {
+            if let Some(raw) = self.sample_fan(attempt % 2 == 0)? {
+                self.last_fan.store(raw, Ordering::Relaxed);
+                self.fan_invalid.store(false, Ordering::Relaxed);
+                return Ok(Rpm::new(raw));
+            }
+            if attempt + 1 < FAN_READ_ATTEMPTS {
+                std::thread::sleep(FAN_RETRY_DELAY);
+            }
         }
-        Ok(Rpm::new(raw))
+        if !self.fan_invalid.swap(true, Ordering::Relaxed) {
+            crate::debug_log!("ec: fan speed not valid, keeping last value");
+        }
+        Ok(Rpm::new(self.last_fan.load(Ordering::Relaxed)))
     }
 
     fn read_sensors(&self) -> Result<Vec<Sensor>, FanError> {
@@ -201,6 +327,7 @@ impl<P: PortIo> FanBackend for WindowsBackend<P> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
     use std::sync::Arc;
 
     use super::*;
@@ -219,12 +346,15 @@ mod tests {
         address: u8,
         output: u8,
         output_ready: bool,
+        fan_high_script: VecDeque<u8>,
     }
 
     #[derive(Clone)]
     struct FakeEc {
         state: Arc<Mutex<EcState>>,
         stuck: bool,
+        failing: bool,
+        live: (u16, u16),
     }
 
     impl FakeEc {
@@ -236,8 +366,18 @@ mod tests {
                     address: 0,
                     output: 0,
                     output_ready: false,
+                    fan_high_script: VecDeque::new(),
                 })),
                 stuck: false,
+                failing: false,
+                live: (CTRL_PORT, DATA_PORT),
+            }
+        }
+
+        fn on_ports(ctrl: u16, data: u16) -> Self {
+            Self {
+                live: (ctrl, data),
+                ..Self::new()
             }
         }
 
@@ -246,6 +386,23 @@ mod tests {
                 stuck: true,
                 ..Self::new()
             }
+        }
+
+        fn failing() -> Self {
+            Self {
+                failing: true,
+                ..Self::new()
+            }
+        }
+
+        fn leave_stale_output(&self, value: u8) {
+            let mut state = self.inner();
+            state.output = value;
+            state.output_ready = true;
+        }
+
+        fn script_fan_high(&self, values: &[u8]) {
+            self.inner().fan_high_script = values.iter().copied().collect();
         }
 
         fn inner(&self) -> MutexGuard<'_, EcState> {
@@ -261,33 +418,59 @@ mod tests {
         }
     }
 
+    fn fake_failure() -> FanError {
+        FanError::Io(io::Error::other("fake port failure"))
+    }
+
     impl PortIo for FakeEc {
-        fn read(&self, port: u16) -> u8 {
-            let mut state = self.inner();
-            if port == CTRL_PORT {
-                if self.stuck {
-                    return FLAG_IBF;
-                }
-                return if state.output_ready { FLAG_OBF } else { 0 };
+        fn read(&self, port: u16) -> Result<u8, FanError> {
+            if self.failing {
+                return Err(fake_failure());
             }
-            state.output_ready = false;
-            state.output
+            let mut state = self.inner();
+            if port == self.live.0 {
+                if self.stuck {
+                    return Ok(FLAG_IBF);
+                }
+                return Ok(if state.output_ready { FLAG_OBF } else { 0 });
+            }
+            if port == self.live.1 {
+                state.output_ready = false;
+                return Ok(state.output);
+            }
+            if LAYOUTS.iter().any(|(ctrl, _)| *ctrl == port) {
+                return Ok(FLAG_OBF);
+            }
+            Ok(u8::MAX)
         }
 
-        fn write(&self, port: u16, value: u8) {
+        fn write(&self, port: u16, value: u8) -> Result<(), FanError> {
+            if self.failing {
+                return Err(fake_failure());
+            }
             let mut state = self.inner();
-            if port == CTRL_PORT {
+            if port != self.live.0 && port != self.live.1 {
+                return Ok(());
+            }
+            if port == self.live.0 {
                 state.stage = match value {
                     CMD_READ => Stage::ReadAddress,
                     CMD_WRITE => Stage::WriteAddress,
                     _ => state.stage,
                 };
-                return;
+                return Ok(());
             }
             match state.stage {
                 Stage::ReadAddress => {
                     state.address = value;
-                    state.output = state.registers[usize::from(value)];
+                    state.output = if value == FAN_SPEED + 1 {
+                        state
+                            .fan_high_script
+                            .pop_front()
+                            .unwrap_or(state.registers[usize::from(value)])
+                    } else {
+                        state.registers[usize::from(value)]
+                    };
                     state.output_ready = true;
                     state.stage = Stage::Idle;
                 }
@@ -302,6 +485,7 @@ mod tests {
                 }
                 Stage::Idle => {}
             }
+            Ok(())
         }
     }
 
@@ -329,12 +513,90 @@ mod tests {
     }
 
     #[test]
-    fn invalid_fan_speed_is_rejected() {
+    fn torn_fan_read_is_retried() {
+        let ec = FakeEc::new();
+        ec.set(FAN_SPEED, 0x00);
+        ec.script_fan_high(&[0x00, 0x01, 0x01, 0x01]);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.fan.value(), 0x0100);
+    }
+
+    #[test]
+    fn invalid_fan_bytes_keep_last_value() {
+        let ec = FakeEc::new();
+        ec.set(CPU_TEMP, 55);
+        ec.set(FAN_SPEED, 0x34);
+        ec.set(FAN_SPEED + 1, 0x12);
+        let backend = backend(&ec);
+        assert_eq!(backend.read().map(|s| s.fan.value()).ok(), Some(0x1234));
+
+        ec.script_fan_high(&[0xFF; 12]);
+        assert_eq!(backend.read().map(|s| s.fan.value()).ok(), Some(0x1234));
+    }
+
+    #[test]
+    fn transient_ff_fan_bytes_are_retried() {
+        let ec = FakeEc::new();
+        ec.set(CPU_TEMP, 55);
+        ec.set(FAN_SPEED, 0x3E);
+        ec.script_fan_high(&[0xFF, 0xFF, 0x13]);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.fan.value(), 0x133E);
+    }
+
+    #[test]
+    fn stale_output_byte_is_drained() {
+        let ec = FakeEc::new();
+        ec.set(0x78, 55);
+        ec.leave_stale_output(0xAA);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.sensors[0].temperature.value(), 55);
+    }
+
+    #[test]
+    fn failed_port_io_is_an_error() {
+        let ec = FakeEc::failing();
+        let backend = backend(&ec);
+
+        assert!(matches!(backend.read(), Err(FanError::Io(_))));
+        assert!(backend.set_full_speed().is_err());
+    }
+
+    #[test]
+    fn falls_back_to_acpi_ports_when_thinkpad_ports_read_ff() {
+        let ec = FakeEc::on_ports(0x66, 0x62);
+        ec.set(FAN_SPEED, 0x00);
+        ec.set(FAN_SPEED + 1, 0x12);
+        ec.set(0x78, 55);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.fan.value(), 0x1200);
+        assert_eq!(snapshot.sensors[0].temperature.value(), 55);
+    }
+
+    #[test]
+    fn prefers_thinkpad_ports_when_they_work() {
+        let ec = FakeEc::new();
+        ec.set(CPU_TEMP, 55);
+        ec.set(FAN_SPEED + 1, 0x0A);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.fan.value(), 0x0A00);
+    }
+
+    #[test]
+    fn invalid_fan_speed_is_not_fatal() {
         let ec = FakeEc::new();
         ec.set(FAN_SPEED, 0xFF);
         ec.set(FAN_SPEED + 1, 0xFF);
+        ec.set(CPU_TEMP, 55);
 
-        assert!(matches!(backend(&ec).read(), Err(FanError::Parse)));
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.fan.value(), 0);
+        assert_eq!(snapshot.sensors.len(), 1);
     }
 
     #[test]

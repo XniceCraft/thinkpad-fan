@@ -43,6 +43,7 @@ const BIOS_KEY: &str = "HARDWARE\\DESCRIPTION\\System\\BIOS";
 const MANUFACTURER_VALUE: &str = "SystemManufacturer";
 const FAMILY_VALUE: &str = "SystemFamily";
 const VERSION_VALUE: &str = "SystemVersion";
+const PRODUCT_VALUE: &str = "SystemProductName";
 const MANUFACTURER: &str = "LENOVO";
 const THINKPAD_PREFIX: &str = "ThinkPad";
 
@@ -88,6 +89,10 @@ pub struct PawnIo {
 
 impl PawnIo {
     pub fn open() -> Result<Self, FanError> {
+        if !is_thinkpad() {
+            crate::debug_log!("pawnio: not a Lenovo ThinkPad, refusing to open EC");
+            return Err(FanError::Unavailable);
+        }
         log_version();
 
         let mut modules = Self::load_available();
@@ -127,17 +132,16 @@ impl PawnIo {
 }
 
 impl PortIo for PawnIo {
-    fn read(&self, port: u16) -> u8 {
-        match self.module_for(port) {
-            Some(module) => module.read_port(port).unwrap_or(u8::MAX),
-            None => u8::MAX,
-        }
+    fn read(&self, port: u16) -> Result<u8, FanError> {
+        self.module_for(port)
+            .ok_or(FanError::Unavailable)?
+            .read_port(port)
     }
 
-    fn write(&self, port: u16, value: u8) {
-        if let Some(module) = self.module_for(port) {
-            let _ = module.write_port(port, value);
-        }
+    fn write(&self, port: u16, value: u8) -> Result<(), FanError> {
+        self.module_for(port)
+            .ok_or(FanError::Unavailable)?
+            .write_port(port, value)
     }
 
     fn allows(&self, port: u16) -> bool {
@@ -330,7 +334,7 @@ struct BiosOverride {
 
 impl BiosOverride {
     fn apply() -> Option<Self> {
-        let key = open_bios_key()?;
+        let key = open_bios_key(KEY_READ | KEY_SET_VALUE)?;
         let is_lenovo = read_sz(key, MANUFACTURER_VALUE)
             .is_some_and(|units| starts_with_ignore_case(&units, MANUFACTURER));
         if !is_lenovo {
@@ -370,7 +374,44 @@ impl Drop for BiosOverride {
     }
 }
 
-fn open_bios_key() -> Option<HKEY> {
+fn is_thinkpad() -> bool {
+    let Some(key) = open_bios_key(KEY_READ) else {
+        return false;
+    };
+    let manufacturer = read_sz(key, MANUFACTURER_VALUE);
+    let family = read_sz(key, FAMILY_VALUE);
+    let version = read_sz(key, VERSION_VALUE);
+    let product = read_sz(key, PRODUCT_VALUE);
+    unsafe { RegCloseKey(key) };
+    crate::debug_log!(
+        "pawnio: BIOS manufacturer={} family={} version={} product={}",
+        lossy(manufacturer.as_deref()),
+        lossy(family.as_deref()),
+        lossy(version.as_deref()),
+        lossy(product.as_deref())
+    );
+    identity_is_thinkpad(
+        manufacturer.as_deref(),
+        &[family.as_deref(), version.as_deref()],
+    )
+}
+
+fn lossy(units: Option<&[u16]>) -> String {
+    units.map_or_else(
+        || "?".to_owned(),
+        |units| String::from_utf16_lossy(units).trim_end_matches('\0').to_owned(),
+    )
+}
+
+fn identity_is_thinkpad(manufacturer: Option<&[u16]>, names: &[Option<&[u16]>]) -> bool {
+    manufacturer.is_some_and(|units| starts_with_ignore_case(units, MANUFACTURER))
+        && names
+            .iter()
+            .flatten()
+            .any(|units| starts_with_ignore_case(units, THINKPAD_PREFIX))
+}
+
+fn open_bios_key(access: u32) -> Option<HKEY> {
     let subkey = to_wide(BIOS_KEY);
     let mut key: HKEY = null_mut();
     let status = unsafe {
@@ -378,7 +419,7 @@ fn open_bios_key() -> Option<HKEY> {
             HKEY_LOCAL_MACHINE,
             subkey.as_ptr(),
             0,
-            KEY_READ | KEY_SET_VALUE,
+            access,
             &raw mut key,
         )
     };
@@ -462,5 +503,47 @@ fn ascii_upper(unit: u16) -> u16 {
         unit - 32
     } else {
         unit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn accepts_lenovo_thinkpad() {
+        let family = wide("ThinkPad T14 Gen 2");
+        assert!(identity_is_thinkpad(
+            Some(&wide("LENOVO")),
+            &[Some(&family), None]
+        ));
+    }
+
+    #[test]
+    fn accepts_thinkpad_in_version_only() {
+        let version = wide("ThinkPad X230");
+        assert!(identity_is_thinkpad(
+            Some(&wide("LENOVO")),
+            &[None, Some(&version)]
+        ));
+    }
+
+    #[test]
+    fn rejects_other_lenovo_and_other_vendors() {
+        let legion = wide("Legion 5 15ARH05");
+        assert!(!identity_is_thinkpad(
+            Some(&wide("LENOVO")),
+            &[Some(&legion), None]
+        ));
+        let thinkpad = wide("ThinkPad T14");
+        assert!(!identity_is_thinkpad(
+            Some(&wide("Dell Inc.")),
+            &[Some(&thinkpad), None]
+        ));
+        assert!(!identity_is_thinkpad(None, &[Some(&thinkpad)]));
     }
 }

@@ -411,9 +411,17 @@ mod tests {
     #[derive(Default)]
     struct FakeBackend {
         calls: Mutex<Vec<Call>>,
+        fail_reads: bool,
     }
 
     impl FakeBackend {
+        fn failing_reads() -> Self {
+            Self {
+                fail_reads: true,
+                ..Self::default()
+            }
+        }
+
         fn inner(&self) -> MutexGuard<'_, Vec<Call>> {
             self.calls
                 .lock()
@@ -431,6 +439,9 @@ mod tests {
         }
 
         fn read(&self) -> Result<Snapshot, FanError> {
+            if self.fail_reads {
+                return Err(FanError::Io(std::io::Error::other("fake read failure")));
+            }
             Ok(Snapshot {
                 sensors: Vec::new(),
                 fan: Rpm::new(4800),
@@ -507,6 +518,31 @@ mod tests {
 
         fan.apply_read(Ok(snapshot(95)));
         assert_eq!(backend.last_call(), Some(Call::FullSpeed));
+        assert_eq!(fan.mode(), Mode::Smart);
+    }
+
+    #[test]
+    fn repeated_read_failures_restore_bios() {
+        let backend = Arc::new(FakeBackend::failing_reads());
+        let mut fan = provider(&backend);
+
+        for _ in 0..3 {
+            fan.apply_read(backend.read());
+        }
+        assert_eq!(fan.mode(), Mode::Bios);
+        assert_eq!(backend.last_call(), Some(Call::Auto));
+    }
+
+    #[test]
+    fn successful_read_resets_failure_count() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.apply_read(Err(FanError::Parse));
+        fan.apply_read(Err(FanError::Parse));
+        fan.apply_read(Ok(snapshot(60)));
+        fan.apply_read(Err(FanError::Parse));
+        fan.apply_read(Err(FanError::Parse));
         assert_eq!(fan.mode(), Mode::Smart);
     }
 
