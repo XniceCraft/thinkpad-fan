@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::Disableable;
+use gpui_kit::component::WindowExt;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::NumberInput;
 use gpui_kit::prelude::{IntoElement, ParentElement, Styled};
@@ -9,6 +10,7 @@ use gpui_kit::{ClickEvent, Context, div};
 use crate::components::ui::card::AppCard;
 use crate::components::ui::choice::{AppChoiceGrid, ChoiceItem};
 use crate::components::ui::segmented::SegmentHandler;
+use crate::providers::fan::FanNotice;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
 use crate::types::Mode;
 
@@ -16,14 +18,18 @@ use super::HomePage;
 
 impl HomePage {
     pub(crate) fn mode_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let fan = self.fan.read(cx);
+        let mode = fan.mode();
+        let capabilities = fan.capabilities();
         let handlers: Vec<SegmentHandler> = Mode::ALL
             .iter()
             .map(|mode| {
                 let mode = *mode;
                 let handler: SegmentHandler = Rc::new(cx.listener(
-                    move |this: &mut HomePage, _: &ClickEvent, _, cx| {
-                        this.set_mode(mode);
-                        cx.notify();
+                    move |this: &mut HomePage, _: &ClickEvent, window, cx| {
+                        if let Err(error) = this.fan.update(cx, |fan, cx| fan.set_mode(mode, cx)) {
+                            window.push_notification(FanNotice::from_error(&error).message(), cx);
+                        }
                     },
                 ));
                 handler
@@ -34,6 +40,7 @@ impl HomePage {
             .map(|mode| ChoiceItem {
                 icon: mode.icon(),
                 label: mode.label(),
+                disabled: !capabilities.supports(*mode),
             })
             .collect();
 
@@ -44,14 +51,17 @@ impl HomePage {
                     .font_weight(font_weight::medium())
                     .child("Mode"),
             )
-            .child(AppChoiceGrid::new("mode", items, self.mode.index()).on_select(handlers))
+            .child(AppChoiceGrid::new("mode", items, mode.index()).on_select(handlers))
             .child(manual_control(self, cx))
     }
 }
 
 fn manual_control(page: &HomePage, cx: &mut Context<HomePage>) -> impl IntoElement {
     let c = *cx.global::<AppTokens>();
-    let disabled = page.mode != Mode::Manual;
+    let disabled = {
+        let fan = page.fan.read(cx);
+        fan.mode() != Mode::Manual || !fan.capabilities().manual
+    };
     h_flex()
         .h(size::control())
         .w_full()

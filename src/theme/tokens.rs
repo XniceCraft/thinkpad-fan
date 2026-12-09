@@ -267,10 +267,6 @@ pub mod size {
         px(scaled(28.0))
     }
 
-    pub fn badge_height() -> Pixels {
-        px(scaled(22.0))
-    }
-
     pub fn hairline() -> Pixels {
         px(1.0)
     }

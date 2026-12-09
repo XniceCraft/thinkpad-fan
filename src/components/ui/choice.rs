@@ -12,6 +12,7 @@ use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, spac
 pub struct ChoiceItem {
     pub icon: IconName,
     pub label: SharedString,
+    pub disabled: bool,
 }
 
 #[derive(IntoElement)]
@@ -46,7 +47,9 @@ impl RenderOnce for AppChoiceGrid {
         for (ix, item) in self.items.iter().enumerate() {
             let selected = ix == self.selected;
             let handler = self.handlers.get(ix).cloned();
-            let foreground = if selected {
+            let foreground = if item.disabled {
+                c.muted_foreground
+            } else if selected {
                 c.selected_foreground
             } else {
                 c.foreground
@@ -61,10 +64,16 @@ impl RenderOnce for AppChoiceGrid {
                 .gap(space::sm())
                 .rounded(radius::lg())
                 .border_1()
-                .border_color(if selected { c.selected } else { c.border })
+                .border_color(if selected && !item.disabled {
+                    c.selected
+                } else {
+                    c.border
+                })
                 .text_color(foreground)
-                .when(selected, |this| this.bg(c.selected))
-                .when(!selected, |this| this.hover(|style| style.bg(c.track)))
+                .when(selected && !item.disabled, |this| this.bg(c.selected))
+                .when(!selected && !item.disabled, |this| {
+                    this.hover(|style| style.bg(c.track))
+                })
                 .child(
                     Icon::new(item.icon)
                         .with_size(Size::Medium)
@@ -77,7 +86,9 @@ impl RenderOnce for AppChoiceGrid {
                         .child(item.label.clone()),
                 );
 
-            if let Some(handler) = handler {
+            if !item.disabled
+                && let Some(handler) = handler
+            {
                 button = button.on_click(move |event, window, cx| handler(event, window, cx));
             }
             row = row.child(button);

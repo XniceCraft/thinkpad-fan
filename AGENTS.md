@@ -7,6 +7,7 @@
 - [!IMPORTANT] Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo check` after every implementation.
 - [ALWAYS!] Clasify the task and read relevant guidelines
 - [ALWAYS!] Always use relevant skills
+- [ALWAYS!] Always use code-humanizer skills
 - [ALWAYS!] Always ask user if prompts does not clear
 - Prefer follow clippy best practice
 

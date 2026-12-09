@@ -13,6 +13,7 @@ use super::HomePage;
 impl HomePage {
     pub(crate) fn log_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
+        let log = self.fan.read(cx).log();
         AppCard::new()
             .grow()
             .child(
@@ -28,7 +29,7 @@ impl HomePage {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.log_scroll)
-                    .children(self.log.iter().map(|entry| log_row(entry, c))),
+                    .children(log.iter().map(|entry| log_row(entry, c))),
             )
     }
 }

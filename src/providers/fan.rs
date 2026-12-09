@@ -1,0 +1,521 @@
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
+
+use crate::logic::failsafe::{Failsafe, Guard};
+use crate::logic::smart_curve;
+use crate::services::fan::{Capabilities, FanBackend, FanError, UnavailableBackend, probe};
+use crate::types::fan::{Celsius, FanLevel, LogEntry, LogSource, Mode, Rpm, Snapshot};
+
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const LOG_CAPACITY: usize = 100;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FanNotice {
+    Unavailable,
+    ReadFailed,
+    WriteFailed,
+    Unsupported,
+}
+
+impl FanNotice {
+    pub fn message(self) -> SharedString {
+        match self {
+            FanNotice::Unavailable => "Fan hardware is not available on this system.",
+            FanNotice::ReadFailed => "Could not read the fan hardware.",
+            FanNotice::WriteFailed => "Could not change the fan setting.",
+            FanNotice::Unsupported => "This fan mode is not supported on this system.",
+        }
+        .into()
+    }
+
+    pub fn from_error(error: &FanError) -> Self {
+        match error {
+            FanError::Unavailable => FanNotice::Unavailable,
+            FanError::Unsupported => FanNotice::Unsupported,
+            FanError::Parse => FanNotice::ReadFailed,
+            FanError::Io(_) => FanNotice::WriteFailed,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct GlobalFan(Entity<FanProvider>);
+
+impl Global for GlobalFan {}
+
+pub struct FanProvider {
+    backend: Arc<dyn FanBackend>,
+    capabilities: Capabilities,
+    snapshot: Snapshot,
+    mode: Mode,
+    smart_level: FanLevel,
+    manual_level: FanLevel,
+    session_max: Celsius,
+    failures: u8,
+    failsafe: Failsafe,
+    failsafe_engaged: bool,
+    log: VecDeque<LogEntry>,
+    _poll: Option<Task<()>>,
+}
+
+impl FanProvider {
+    pub fn init(cx: &mut App) {
+        let backend: Arc<dyn FanBackend> = match probe() {
+            Ok(backend) => Arc::from(backend),
+            Err(_) => Arc::new(UnavailableBackend),
+        };
+        let entity = cx.new(|cx| FanProvider::new(backend, cx));
+        cx.set_global(GlobalFan(entity));
+    }
+
+    pub fn global(cx: &App) -> Entity<Self> {
+        cx.global::<GlobalFan>().0.clone()
+    }
+
+    fn new(backend: Arc<dyn FanBackend>, cx: &mut Context<Self>) -> Self {
+        let poll = start_polling(backend.clone(), cx);
+        let mut this = Self::base(backend, Some(poll));
+        this.read_once();
+        this
+    }
+
+    #[cfg(test)]
+    fn detached(backend: Arc<dyn FanBackend>) -> Self {
+        let mut this = Self::base(backend, None);
+        this.read_once();
+        this
+    }
+
+    fn base(backend: Arc<dyn FanBackend>, poll: Option<Task<()>>) -> Self {
+        let capabilities = backend
+            .capabilities()
+            .unwrap_or_else(|_| Capabilities::unavailable());
+        Self {
+            backend,
+            capabilities,
+            snapshot: Snapshot {
+                sensors: Vec::new(),
+                fan: Rpm::default(),
+            },
+            mode: Mode::Smart,
+            smart_level: FanLevel::new(4).unwrap_or_default(),
+            manual_level: FanLevel::new(4).unwrap_or_default(),
+            session_max: Celsius::new(0),
+            failures: 0,
+            failsafe: Failsafe::default_limits(),
+            failsafe_engaged: false,
+            log: VecDeque::new(),
+            _poll: poll,
+        }
+    }
+
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    pub fn capabilities(&self) -> Capabilities {
+        self.capabilities
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub fn smart_level(&self) -> FanLevel {
+        self.smart_level
+    }
+
+    pub fn manual_level(&self) -> FanLevel {
+        self.manual_level
+    }
+
+    pub fn session_max(&self) -> Celsius {
+        self.session_max
+    }
+
+    pub fn log(&self) -> &VecDeque<LogEntry> {
+        &self.log
+    }
+
+    pub fn current_level(&self) -> FanLevel {
+        match self.mode {
+            Mode::Manual => self.manual_level,
+            Mode::Max => FanLevel::new(FanLevel::MAX).unwrap_or_default(),
+            Mode::Bios | Mode::Smart => self.smart_level,
+        }
+    }
+
+    pub fn hottest(&self) -> Option<Celsius> {
+        self.snapshot
+            .sensors
+            .iter()
+            .map(|sensor| sensor.temperature)
+            .max()
+    }
+
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) -> Result<(), FanError> {
+        let result = self.apply_mode(mode);
+        cx.notify();
+        result
+    }
+
+    fn apply_mode(&mut self, mode: Mode) -> Result<(), FanError> {
+        match self.write_mode(mode) {
+            Ok(()) => {
+                self.mode = mode;
+                self.failsafe_engaged = false;
+                self.push_log(LogSource::Smart, format!("Set mode to {}", mode.label()));
+                Ok(())
+            }
+            Err(error) => {
+                self.backend.restore_safe();
+                self.mode = Mode::Bios;
+                self.push_log(
+                    LogSource::Fan,
+                    "Fan write failed · restored BIOS control".to_owned(),
+                );
+                Err(error)
+            }
+        }
+    }
+
+    pub fn set_manual_level(
+        &mut self,
+        level: FanLevel,
+        cx: &mut Context<Self>,
+    ) -> Result<(), FanError> {
+        let result = self.apply_manual_level(level);
+        cx.notify();
+        result
+    }
+
+    fn apply_manual_level(&mut self, level: FanLevel) -> Result<(), FanError> {
+        self.manual_level = level;
+        if self.mode == Mode::Manual && !self.failsafe_engaged {
+            self.write_level(level)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        self.backend.restore_safe();
+    }
+
+    fn read_once(&mut self) {
+        self.drain_debug();
+        match self.backend.read() {
+            Ok(snapshot) => self.ingest(snapshot),
+            Err(_) => self.push_log(
+                LogSource::Fan,
+                "Could not read the fan hardware.".to_owned(),
+            ),
+        }
+    }
+
+    fn handle_read(&mut self, result: Result<Snapshot, FanError>, cx: &mut Context<Self>) {
+        self.drain_debug();
+        self.apply_read(result);
+        cx.notify();
+    }
+
+    fn apply_read(&mut self, result: Result<Snapshot, FanError>) {
+        match result {
+            Ok(snapshot) => {
+                self.failures = 0;
+                self.ingest(snapshot);
+            }
+            Err(_) => {
+                self.failures = self.failures.saturating_add(1);
+            }
+        }
+        self.evaluate_failsafe();
+        self.apply_smart();
+    }
+
+    fn ingest(&mut self, snapshot: Snapshot) {
+        self.snapshot = snapshot;
+        if let Some(temperature) = self.hottest() {
+            self.session_max = self.session_max.max(temperature);
+        }
+    }
+
+    fn evaluate_failsafe(&mut self) {
+        match self
+            .failsafe
+            .evaluate(self.hottest(), self.failures, self.failsafe_engaged)
+        {
+            Guard::ForceFullSpeed => self.engage_failsafe(),
+            Guard::RevertToBios => self.revert_to_bios(),
+            Guard::Hold => self.release_failsafe(),
+        }
+    }
+
+    fn engage_failsafe(&mut self) {
+        if self.failsafe_engaged || self.mode == Mode::Bios {
+            return;
+        }
+        if self.backend.set_full_speed().is_ok() {
+            self.failsafe_engaged = true;
+            if let Some(temperature) = self.hottest() {
+                self.push_log(
+                    LogSource::Fan,
+                    format!("Failsafe · {} °C · full speed", temperature.value()),
+                );
+            }
+        } else {
+            self.push_log(LogSource::Fan, "Failsafe write failed".to_owned());
+        }
+    }
+
+    fn release_failsafe(&mut self) {
+        if !self.failsafe_engaged {
+            return;
+        }
+        self.failsafe_engaged = false;
+        let mode = self.mode;
+        if self.write_mode(mode).is_err() {
+            self.push_log(LogSource::Fan, "Failsafe release failed".to_owned());
+        }
+        self.push_log(LogSource::Smart, "Failsafe released".to_owned());
+    }
+
+    fn revert_to_bios(&mut self) {
+        if self.mode == Mode::Bios {
+            return;
+        }
+        let restored = self.backend.set_auto().is_ok();
+        self.mode = Mode::Bios;
+        self.failsafe_engaged = false;
+        if restored {
+            self.push_log(
+                LogSource::Fan,
+                "Read failures · restored BIOS control".to_owned(),
+            );
+        } else {
+            self.push_log(LogSource::Fan, "BIOS restore failed".to_owned());
+        }
+    }
+
+    fn apply_smart(&mut self) {
+        if self.mode != Mode::Smart || self.failsafe_engaged {
+            return;
+        }
+        let Some(temperature) = self.hottest() else {
+            return;
+        };
+        let level = smart_curve::level_for(temperature, self.smart_level);
+        if level == self.smart_level {
+            return;
+        }
+        if self.write_level(level).is_ok() {
+            self.smart_level = level;
+            self.push_log(
+                LogSource::Fan,
+                format!("{} / Switch: {} °C", level.hex(), temperature.value()),
+            );
+        } else {
+            self.push_log(LogSource::Fan, "Smart write failed".to_owned());
+        }
+    }
+
+    fn write_mode(&mut self, mode: Mode) -> Result<(), FanError> {
+        match mode {
+            Mode::Bios => self.backend.set_auto(),
+            Mode::Smart => {
+                let level = self.hottest().map_or(self.smart_level, |temperature| {
+                    smart_curve::level_for(temperature, self.smart_level)
+                });
+                self.write_level(level)?;
+                self.smart_level = level;
+                Ok(())
+            }
+            Mode::Max => self.backend.set_full_speed(),
+            Mode::Manual => self.write_level(self.manual_level),
+        }
+    }
+
+    fn write_level(&self, level: FanLevel) -> Result<(), FanError> {
+        self.backend.set_level(level)
+    }
+
+    fn drain_debug(&mut self) {
+        for message in crate::debug::drain() {
+            self.push_log(LogSource::Debug, message);
+        }
+    }
+
+    fn push_log(&mut self, source: LogSource, message: String) {
+        self.log.push_front(LogEntry {
+            time: timestamp(),
+            source,
+            message: message.into(),
+        });
+        self.log.truncate(LOG_CAPACITY);
+    }
+}
+
+fn start_polling(backend: Arc<dyn FanBackend>, cx: &mut Context<FanProvider>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor().timer(POLL_INTERVAL).await;
+            let backend = backend.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { backend.read() })
+                .await;
+            if this
+                .update(cx, |provider, cx| provider.handle_read(result, cx))
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+}
+
+impl Drop for FanProvider {
+    fn drop(&mut self) {
+        self.backend.restore_safe();
+    }
+}
+
+fn timestamp() -> SharedString {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let hours = (seconds / 3600) % 24;
+    let minutes = (seconds / 60) % 60;
+    let secs = seconds % 60;
+    format!("{hours:02}:{minutes:02}:{secs:02}").into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, MutexGuard};
+
+    use super::*;
+    use crate::types::fan::{Rpm, Sensor};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Call {
+        Auto,
+        Level(u8),
+        FullSpeed,
+        Restore,
+    }
+
+    #[derive(Default)]
+    struct FakeBackend {
+        calls: Mutex<Vec<Call>>,
+    }
+
+    impl FakeBackend {
+        fn inner(&self) -> MutexGuard<'_, Vec<Call>> {
+            self.calls
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+
+        fn last_call(&self) -> Option<Call> {
+            self.inner().last().copied()
+        }
+    }
+
+    impl FanBackend for FakeBackend {
+        fn capabilities(&self) -> Result<crate::services::fan::Capabilities, FanError> {
+            Err(FanError::Unsupported)
+        }
+
+        fn read(&self) -> Result<Snapshot, FanError> {
+            Ok(Snapshot {
+                sensors: Vec::new(),
+                fan: Rpm::new(4800),
+            })
+        }
+
+        fn set_auto(&self) -> Result<(), FanError> {
+            self.inner().push(Call::Auto);
+            Ok(())
+        }
+
+        fn set_level(&self, level: FanLevel) -> Result<(), FanError> {
+            self.inner().push(Call::Level(level.value()));
+            Ok(())
+        }
+
+        fn set_full_speed(&self) -> Result<(), FanError> {
+            self.inner().push(Call::FullSpeed);
+            Ok(())
+        }
+
+        fn restore_safe(&self) {
+            self.inner().push(Call::Restore);
+        }
+    }
+
+    fn provider(backend: &Arc<FakeBackend>) -> FanProvider {
+        FanProvider::detached(backend.clone())
+    }
+
+    fn snapshot(temperature: i16) -> Snapshot {
+        Snapshot {
+            sensors: vec![Sensor {
+                index: 1,
+                name: "cpu".into(),
+                temperature: Celsius::new(temperature),
+            }],
+            fan: Rpm::new(4800),
+        }
+    }
+
+    #[test]
+    fn mode_switch_writes_matching_call() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.apply_mode(Mode::Manual).ok();
+        assert_eq!(backend.last_call(), Some(Call::Level(4)));
+
+        fan.apply_mode(Mode::Max).ok();
+        assert_eq!(backend.last_call(), Some(Call::FullSpeed));
+
+        fan.apply_mode(Mode::Bios).ok();
+        assert_eq!(backend.last_call(), Some(Call::Auto));
+    }
+
+    #[test]
+    fn session_max_only_grows() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.apply_read(Ok(snapshot(70)));
+        fan.apply_read(Ok(snapshot(60)));
+        assert_eq!(fan.session_max().value(), 70);
+
+        fan.apply_read(Ok(snapshot(84)));
+        assert_eq!(fan.session_max().value(), 84);
+    }
+
+    #[test]
+    fn failsafe_overrides_smart() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.apply_read(Ok(snapshot(95)));
+        assert_eq!(backend.last_call(), Some(Call::FullSpeed));
+        assert_eq!(fan.mode(), Mode::Smart);
+    }
+
+    #[test]
+    fn quit_calls_restore_safe() {
+        let backend = Arc::new(FakeBackend::default());
+        let mut fan = provider(&backend);
+
+        fan.shutdown();
+        assert_eq!(backend.last_call(), Some(Call::Restore));
+    }
+}

@@ -36,14 +36,12 @@ impl AppRoot {
                 .child("TPFanControl"),
         );
         if layout == Layout::Default {
-            brand = brand
-                .child(
-                    div()
-                        .text_size(font_size::xs())
-                        .text_color(c.muted_foreground)
-                        .child("v2.5.1"),
-                )
-                .child(badge(c));
+            brand = brand.child(
+                div()
+                    .text_size(font_size::xs())
+                    .text_color(c.muted_foreground)
+                    .child("v2.5.1"),
+            );
         }
 
         h_flex()
@@ -162,22 +160,6 @@ impl Render for AppRoot {
                     ),
             )
     }
-}
-
-fn badge(c: AppTokens) -> impl IntoElement {
-    div()
-        .h(size::badge_height())
-        .pl(space::md())
-        .pr(space::md())
-        .flex()
-        .items_center()
-        .rounded(radius::full())
-        .border_1()
-        .border_color(c.border)
-        .text_size(font_size::xs())
-        .font_weight(font_weight::medium())
-        .text_color(c.foreground)
-        .child("Dual Fan")
 }
 
 fn window_controls(c: AppTokens) -> impl IntoElement {

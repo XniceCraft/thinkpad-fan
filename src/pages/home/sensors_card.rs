@@ -34,7 +34,14 @@ impl HomePage {
             .iter()
             .map(|filter| filter.label())
             .collect();
-        let visible = self.visible_sensors();
+        let sensors = self.fan.read(cx).snapshot().sensors.as_slice();
+        let visible: Vec<&Sensor> = match self.sensor_filter {
+            SensorFilter::Active => sensors
+                .iter()
+                .filter(|sensor| sensor.temperature.value() > 0)
+                .collect(),
+            SensorFilter::All => sensors.iter().collect(),
+        };
 
         AppCard::new()
             .grow()
@@ -108,7 +115,7 @@ fn sensor_row(sensor: &Sensor, last: bool, c: AppTokens) -> impl IntoElement {
                     div()
                         .text_size(font_size::md())
                         .text_color(c.foreground)
-                        .child(sensor.temperature.to_string()),
+                        .child(sensor.temperature.value().to_string()),
                 )
                 .child(
                     div()

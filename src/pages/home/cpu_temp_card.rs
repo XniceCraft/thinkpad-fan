@@ -4,19 +4,23 @@ use gpui_kit::{Context, SharedString, div};
 
 use crate::components::ui::card::AppCard;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
-use crate::types::{FanLevel, Mode};
+use crate::types::{Celsius, FanLevel, Mode, Rpm};
 
 use super::HomePage;
 
 impl HomePage {
     pub(crate) fn cpu_temp_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
-        let level = self.fan_level();
-        let label: SharedString = match self.mode {
+        let fan = self.fan.read(cx);
+        let level = fan.current_level();
+        let label: SharedString = match fan.mode() {
             Mode::Manual => "Manual".into(),
             Mode::Bios => "BIOS".into(),
             Mode::Smart | Mode::Max => level.hex(),
         };
+        let temperature = fan.hottest().map_or(0, Celsius::value);
+        let max = fan.session_max().value();
+        let rpm = fan.snapshot().fan;
         AppCard::new()
             .padding(space::none())
             .gap(space::none())
@@ -29,15 +33,15 @@ impl HomePage {
                         h_flex()
                             .items_end()
                             .justify_between()
-                            .child(temp_value(c))
-                            .child(max_value(c)),
+                            .child(temp_value(temperature, c))
+                            .child(max_value(max, c)),
                     ),
             )
             .child(
                 h_flex()
                     .border_t_1()
                     .border_color(c.divider)
-                    .child(fan_speed_column(c))
+                    .child(fan_speed_column(rpm, c))
                     .child(divider(c))
                     .child(fan_level_column(level, label, c)),
             )
@@ -45,7 +49,10 @@ impl HomePage {
 
     pub(crate) fn cpu_temp_card_compact(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
-        let level = self.fan_level();
+        let fan = self.fan.read(cx);
+        let level = fan.current_level();
+        let temperature = fan.hottest().map_or(0, Celsius::value);
+        let rpm = fan.snapshot().fan;
         AppCard::new()
             .padding(space::none())
             .gap(space::none())
@@ -54,15 +61,13 @@ impl HomePage {
                     .p(space::xl())
                     .gap(space::lg())
                     .child(section_label("CPU temperature", c))
-                    .child(temp_value(c)),
+                    .child(temp_value(temperature, c)),
             )
             .child(
                 h_flex()
                     .border_t_1()
                     .border_color(c.divider)
-                    .child(compact_fan_column("Fan 1", 4868, c))
-                    .child(divider(c))
-                    .child(compact_fan_column("Fan 2", 4352, c))
+                    .child(compact_fan_column("Fan", Some(rpm), c))
                     .child(divider(c))
                     .child(compact_level_column(level, c)),
             )
@@ -77,7 +82,7 @@ fn section_label(text: &'static str, c: AppTokens) -> impl IntoElement {
         .child(text)
 }
 
-fn temp_value(c: AppTokens) -> impl IntoElement {
+fn temp_value(temperature: i16, c: AppTokens) -> impl IntoElement {
     h_flex()
         .items_end()
         .gap(space::xs())
@@ -86,7 +91,7 @@ fn temp_value(c: AppTokens) -> impl IntoElement {
                 .text_size(font_size::display())
                 .font_weight(font_weight::bold())
                 .text_color(c.accent)
-                .child("70"),
+                .child(temperature.to_string()),
         )
         .child(
             div()
@@ -98,7 +103,7 @@ fn temp_value(c: AppTokens) -> impl IntoElement {
         )
 }
 
-fn max_value(c: AppTokens) -> impl IntoElement {
+fn max_value(max: i16, c: AppTokens) -> impl IntoElement {
     v_flex()
         .items_end()
         .gap(space::xxs())
@@ -118,7 +123,7 @@ fn max_value(c: AppTokens) -> impl IntoElement {
                         .text_size(font_size::xxl())
                         .font_weight(font_weight::semibold())
                         .text_color(c.foreground)
-                        .child("84"),
+                        .child(max.to_string()),
                 )
                 .child(
                     div()
@@ -135,7 +140,7 @@ fn divider(c: AppTokens) -> impl IntoElement {
     div().w(size::hairline()).bg(c.divider)
 }
 
-fn fan_speed_column(c: AppTokens) -> impl IntoElement {
+fn fan_speed_column(rpm: Rpm, c: AppTokens) -> impl IntoElement {
     v_flex()
         .flex_1()
         .pl(space::xxl())
@@ -148,11 +153,10 @@ fn fan_speed_column(c: AppTokens) -> impl IntoElement {
                 .text_color(c.muted_foreground)
                 .child("Fan speed"),
         )
-        .child(fan_speed_row("Fan 1", 4868, c))
-        .child(fan_speed_row("Fan 2", 4352, c))
+        .child(fan_speed_row("Fan", Some(rpm), c))
 }
 
-fn fan_speed_row(name: &'static str, rpm: u32, c: AppTokens) -> impl IntoElement {
+fn fan_speed_row(name: &'static str, rpm: Option<Rpm>, c: AppTokens) -> impl IntoElement {
     h_flex()
         .items_end()
         .justify_between()
@@ -171,7 +175,7 @@ fn fan_speed_row(name: &'static str, rpm: u32, c: AppTokens) -> impl IntoElement
                         .text_size(font_size::lg())
                         .font_weight(font_weight::semibold())
                         .text_color(c.foreground)
-                        .child(rpm.to_string()),
+                        .child(rpm_text(rpm)),
                 )
                 .child(
                     div()
@@ -218,7 +222,7 @@ fn fan_level_column(level: FanLevel, label: SharedString, c: AppTokens) -> impl 
         .child(level_bars(level, c))
 }
 
-fn compact_fan_column(name: &'static str, rpm: u32, c: AppTokens) -> impl IntoElement {
+fn compact_fan_column(name: &'static str, rpm: Option<Rpm>, c: AppTokens) -> impl IntoElement {
     v_flex()
         .flex_1()
         .pl(space::xxl())
@@ -240,7 +244,7 @@ fn compact_fan_column(name: &'static str, rpm: u32, c: AppTokens) -> impl IntoEl
                         .text_size(font_size::xl())
                         .font_weight(font_weight::semibold())
                         .text_color(c.foreground)
-                        .child(rpm.to_string()),
+                        .child(rpm_text(rpm)),
                 )
                 .child(
                     div()
@@ -278,6 +282,13 @@ fn compact_level_column(level: FanLevel, c: AppTokens) -> impl IntoElement {
                 )
                 .child(level_bars(level, c)),
         )
+}
+
+fn rpm_text(rpm: Option<Rpm>) -> SharedString {
+    match rpm {
+        Some(rpm) => rpm.value().to_string().into(),
+        None => "—".into(),
+    }
 }
 
 fn level_bars(level: FanLevel, c: AppTokens) -> impl IntoElement {

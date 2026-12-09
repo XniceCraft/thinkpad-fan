@@ -1,6 +1,10 @@
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 
+pub mod fan;
+
+pub use fan::{Celsius, FanLevel, LogEntry, LogSource, Mode, Rpm, Sensor, Snapshot};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     Default,
@@ -34,66 +38,6 @@ impl Layout {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Bios,
-    Smart,
-    Max,
-    Manual,
-}
-
-impl Mode {
-    pub const ALL: [Mode; 4] = [Mode::Bios, Mode::Smart, Mode::Max, Mode::Manual];
-
-    pub fn index(self) -> usize {
-        match self {
-            Mode::Bios => 0,
-            Mode::Smart => 1,
-            Mode::Max => 2,
-            Mode::Manual => 3,
-        }
-    }
-
-    pub fn label(self) -> SharedString {
-        match self {
-            Mode::Bios => "BIOS",
-            Mode::Smart => "Smart",
-            Mode::Max => "Max",
-            Mode::Manual => "Manual",
-        }
-        .into()
-    }
-
-    pub fn icon(self) -> IconName {
-        match self {
-            Mode::Bios => IconName::Cpu,
-            Mode::Smart => IconName::ChartLine,
-            Mode::Max => IconName::Zap,
-            Mode::Manual => IconName::SlidersHorizontal,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FanLevel(u8);
-
-impl FanLevel {
-    pub const MIN: u8 = 0;
-    pub const COUNT: u8 = 8;
-
-    pub const fn new(value: u8) -> Self {
-        Self(value)
-    }
-
-    pub const fn value(self) -> u8 {
-        self.0
-    }
-
-    pub fn hex(self) -> SharedString {
-        format!("0x{:02x}", self.0).into()
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SensorFilter {
     Active,
     All,
@@ -116,36 +60,4 @@ impl SensorFilter {
         }
         .into()
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LogSource {
-    Smart,
-    Fan,
-}
-
-impl LogSource {
-    pub fn is_smart(self) -> bool {
-        matches!(self, LogSource::Smart)
-    }
-
-    pub fn label(self) -> SharedString {
-        match self {
-            LogSource::Smart => "Smart:",
-            LogSource::Fan => "Fan:",
-        }
-        .into()
-    }
-}
-
-pub struct LogEntry {
-    pub time: SharedString,
-    pub source: LogSource,
-    pub message: SharedString,
-}
-
-pub struct Sensor {
-    pub index: u8,
-    pub name: SharedString,
-    pub temperature: i16,
 }

@@ -1,10 +1,12 @@
+use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::{IntoElement, ParentElement, Render, Styled};
 use gpui_kit::{AppContext as _, Context, Entity, ScrollHandle, Subscription, Window};
 
+use crate::providers::fan::{FanNotice, FanProvider};
 use crate::theme::tokens::{size, space};
-use crate::types::{FanLevel, Layout, LogEntry, LogSource, Mode, Sensor, SensorFilter};
+use crate::types::{FanLevel, Layout, SensorFilter};
 
 mod cpu_temp_card;
 mod log_card;
@@ -13,21 +15,19 @@ mod sensors_card;
 
 pub struct HomePage {
     layout: Layout,
-    mode: Mode,
-    smart_level: FanLevel,
-    manual_level: FanLevel,
     sensor_filter: SensorFilter,
     manual_input: Entity<InputState>,
-    sensors: Vec<Sensor>,
-    log: Vec<LogEntry>,
+    fan: Entity<FanProvider>,
     sensors_scroll: ScrollHandle,
     log_scroll: ScrollHandle,
     _manual_subscription: Subscription,
+    _fan_subscription: Subscription,
 }
 
 impl HomePage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let manual_level = FanLevel::new(4);
+        let fan = FanProvider::global(cx);
+        let manual_level = fan.read(cx).manual_level();
         let manual_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(manual_level.value().to_string())
@@ -36,18 +36,16 @@ impl HomePage {
                 .max(f64::from(FanLevel::COUNT - 1))
         });
         let manual_subscription = cx.subscribe_in(&manual_input, window, Self::on_manual_change);
+        let fan_subscription = cx.observe(&fan, |_, _, cx| cx.notify());
         Self {
             layout: Layout::Default,
-            mode: Mode::Smart,
-            smart_level: FanLevel::new(4),
-            manual_level,
             sensor_filter: SensorFilter::Active,
             manual_input,
-            sensors: sensors(),
-            log: log_entries(),
+            fan,
             sensors_scroll: ScrollHandle::default(),
             log_scroll: ScrollHandle::default(),
             _manual_subscription: manual_subscription,
+            _fan_subscription: fan_subscription,
         }
     }
 
@@ -64,7 +62,7 @@ impl HomePage {
         &mut self,
         input: &Entity<InputState>,
         event: &InputEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if !matches!(event, InputEvent::Change) {
@@ -73,33 +71,22 @@ impl HomePage {
         let Ok(value) = input.read(cx).value().parse::<u8>() else {
             return;
         };
-        if value < FanLevel::COUNT && value != self.manual_level.value() {
-            self.manual_level = FanLevel::new(value);
-            cx.notify();
+        let Some(level) = FanLevel::new(value) else {
+            return;
+        };
+        if level.value() == self.fan.read(cx).manual_level().value() {
+            return;
         }
-    }
-
-    fn set_mode(&mut self, mode: Mode) {
-        self.mode = mode;
+        if let Err(error) = self
+            .fan
+            .update(cx, |fan, cx| fan.set_manual_level(level, cx))
+        {
+            window.push_notification(FanNotice::from_error(&error).message(), cx);
+        }
     }
 
     fn set_sensor_filter(&mut self, filter: SensorFilter) {
         self.sensor_filter = filter;
-    }
-
-    fn fan_level(&self) -> FanLevel {
-        match self.mode {
-            Mode::Manual => self.manual_level,
-            Mode::Max => FanLevel::new(FanLevel::COUNT - 1),
-            Mode::Bios | Mode::Smart => self.smart_level,
-        }
-    }
-
-    fn visible_sensors(&self) -> &[Sensor] {
-        match self.sensor_filter {
-            SensorFilter::Active => &self.sensors[..1],
-            SensorFilter::All => &self.sensors,
-        }
     }
 }
 
@@ -146,74 +133,4 @@ impl HomePage {
             .child(self.cpu_temp_card_compact(cx))
             .child(self.mode_card(cx))
     }
-}
-
-fn sensors() -> Vec<Sensor> {
-    vec![
-        Sensor {
-            index: 1,
-            name: "cpu".into(),
-            temperature: 70,
-        },
-        Sensor {
-            index: 2,
-            name: "aps".into(),
-            temperature: 48,
-        },
-        Sensor {
-            index: 3,
-            name: "crd".into(),
-            temperature: 44,
-        },
-        Sensor {
-            index: 4,
-            name: "gpu".into(),
-            temperature: 54,
-        },
-        Sensor {
-            index: 5,
-            name: "pci".into(),
-            temperature: 45,
-        },
-    ]
-}
-
-fn log_entries() -> Vec<LogEntry> {
-    vec![
-        LogEntry {
-            time: "22:45:13".into(),
-            source: LogSource::Smart,
-            message: "Set fan control to 0x03 · OK".into(),
-        },
-        LogEntry {
-            time: "22:49:02".into(),
-            source: LogSource::Fan,
-            message: "0x03 / Switch: 50 °C".into(),
-        },
-        LogEntry {
-            time: "22:49:02".into(),
-            source: LogSource::Smart,
-            message: "Set fan control to 0x02 · OK".into(),
-        },
-        LogEntry {
-            time: "22:56:11".into(),
-            source: LogSource::Fan,
-            message: "0x02 / Switch: 58 °C".into(),
-        },
-        LogEntry {
-            time: "22:56:11".into(),
-            source: LogSource::Smart,
-            message: "Set fan control to 0x03 · OK".into(),
-        },
-        LogEntry {
-            time: "23:05:03".into(),
-            source: LogSource::Fan,
-            message: "0x03 / Switch: 65 °C".into(),
-        },
-        LogEntry {
-            time: "23:05:03".into(),
-            source: LogSource::Smart,
-            message: "Set fan control to 0x04 · OK".into(),
-        },
-    ]
 }

@@ -1,5 +1,12 @@
 {
   "skills": {
+    "code-humanizer": {
+      "commit": "8ffe07b2f1301f4285c9ccaed387bd203ff6ef4c",
+      "computedHash": "dff3703384a11be9c81222d24f2c788c3266a54039c602c78bab298c1d68f792",
+      "skillPath": "SKILL.md",
+      "source": "LeonardNJU/code-humanizer",
+      "sourceType": "github"
+    },
     "coding-guidelines": {
       "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
       "computedHash": "ba0a5f9bf6b89da76fee85bcc92d6dbd34c5e92098d0d8b6fd732ee198b09068",

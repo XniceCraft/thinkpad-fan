@@ -1,19 +1,29 @@
 mod app;
 mod components;
+#[cfg(windows)]
+mod elevate;
 mod pages;
 mod theme;
-mod types;
+
+pub(crate) use thinkpad_fan::{providers, types};
 
 use gpui_kit::assets::AllAssets;
 use gpui_kit::{AppContext, TitlebarOptions, WindowBounds, WindowOptions, application};
 
 use crate::app::AppRoot;
+use crate::providers::fan::FanProvider;
 use crate::theme::apply::apply;
 use crate::theme::tokens::size;
 
 fn main() {
+    thinkpad_fan::debug::init();
+
+    #[cfg(windows)]
+    elevate::ensure_elevated();
+
     application().with_assets(AllAssets).run(|cx| {
         gpui_kit::init(cx);
+        FanProvider::init(cx);
         apply(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(size::window_bounds())),
