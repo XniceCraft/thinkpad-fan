@@ -1,0 +1,228 @@
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable, Size, h_flex, v_flex};
+use gpui_kit::prelude::{
+    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
+};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, MouseButton, ScrollHandle, SharedString, Window,
+    WindowControlArea, div,
+};
+
+use crate::pages::home::HomePage;
+use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
+use crate::types::Layout;
+
+pub struct AppRoot {
+    home: Entity<HomePage>,
+    content_scroll: ScrollHandle,
+}
+
+impl AppRoot {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            home: cx.new(|cx| HomePage::new(window, cx)),
+            content_scroll: ScrollHandle::default(),
+        }
+    }
+
+    fn title_bar(&self, cx: &App) -> impl IntoElement {
+        let c = *cx.global::<AppTokens>();
+        let layout = self.home.read(cx).layout();
+
+        let mut brand = h_flex().items_center().gap(space::md()).child(
+            div()
+                .text_size(font_size::lg())
+                .font_weight(font_weight::semibold())
+                .child("TPFanControl"),
+        );
+        if layout == Layout::Default {
+            brand = brand
+                .child(
+                    div()
+                        .text_size(font_size::xs())
+                        .text_color(c.muted_foreground)
+                        .child("v2.5.1"),
+                )
+                .child(badge(c));
+        }
+
+        h_flex()
+            .h(size::title_bar())
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .pr(space::lg())
+            .bg(c.surface)
+            .border_b_1()
+            .border_color(c.border)
+            .child(
+                h_flex()
+                    .id("title-bar-drag")
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .items_center()
+                    .pl(space::xxl())
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        if !window.default_prevented() {
+                            window.start_window_move();
+                        }
+                    })
+                    .child(brand),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap(space::lg())
+                    .pl(space::lg())
+                    .child(self.layout_switch(layout, cx))
+                    .child(window_controls(c)),
+            )
+    }
+
+    fn layout_switch(&self, active: Layout, cx: &App) -> impl IntoElement {
+        let c = *cx.global::<AppTokens>();
+        let compact = active == Layout::Compact;
+        let mut track = h_flex()
+            .p(space::xxs())
+            .gap(space::xxs())
+            .rounded(radius::lg())
+            .bg(c.track)
+            .border_1()
+            .border_color(c.border);
+
+        for layout in Layout::ALL {
+            let selected = layout == active;
+            let home = self.home.clone();
+            let mut segment = h_flex()
+                .id((SharedString::from("layout"), layout.index()))
+                .items_center()
+                .gap(space::sm())
+                .h(size::control_small())
+                .px(space::md())
+                .rounded(radius::md())
+                .text_size(font_size::sm())
+                .font_weight(font_weight::medium());
+            segment = if selected {
+                segment
+                    .bg(c.surface)
+                    .text_color(c.foreground)
+                    .border_1()
+                    .border_color(c.border)
+            } else {
+                segment
+                    .text_color(c.muted_foreground)
+                    .hover(|style| style.bg(c.track_hover).text_color(c.foreground))
+            };
+            segment = segment
+                .child(Icon::new(layout.icon()).with_size(Size::Small))
+                .on_click(move |_, window, cx| {
+                    home.update(cx, |page, cx| page.set_layout(layout, cx));
+                    window.resize(match layout {
+                        Layout::Default => size::window_size(),
+                        Layout::Compact => size::compact_size(),
+                    });
+                });
+            if !compact {
+                segment = segment.child(layout.label());
+            }
+            track = track.child(segment);
+        }
+
+        track
+    }
+}
+
+impl Render for AppRoot {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *cx.global::<AppTokens>();
+        let padding = match self.home.read(cx).layout() {
+            Layout::Default => space::xxl(),
+            Layout::Compact => space::xl(),
+        };
+        v_flex()
+            .size_full()
+            .bg(c.page)
+            .child(self.title_bar(cx))
+            .child(
+                div()
+                    .id("app-content")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.content_scroll)
+                    .child(
+                        v_flex()
+                            .min_h_full()
+                            .w_full()
+                            .p(padding)
+                            .child(self.home.clone()),
+                    ),
+            )
+    }
+}
+
+fn badge(c: AppTokens) -> impl IntoElement {
+    div()
+        .h(size::badge_height())
+        .pl(space::md())
+        .pr(space::md())
+        .flex()
+        .items_center()
+        .rounded(radius::full())
+        .border_1()
+        .border_color(c.border)
+        .text_size(font_size::xs())
+        .font_weight(font_weight::medium())
+        .text_color(c.foreground)
+        .child("Dual Fan")
+}
+
+fn window_controls(c: AppTokens) -> impl IntoElement {
+    h_flex()
+        .items_center()
+        .gap(space::xs())
+        .child(window_button(
+            c,
+            "window-minimize",
+            IconName::Minus,
+            |window| window.minimize_window(),
+        ))
+        .child(window_button(
+            c,
+            "window-maximize",
+            IconName::Square,
+            |window| window.zoom_window(),
+        ))
+        .child(window_button(
+            c,
+            "window-close",
+            IconName::Close,
+            Window::remove_window,
+        ))
+}
+
+fn window_button(
+    c: AppTokens,
+    id: &'static str,
+    icon: IconName,
+    action: fn(&mut Window),
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .size(size::icon_button())
+        .items_center()
+        .justify_center()
+        .rounded(radius::sm())
+        .text_color(c.muted_foreground)
+        .hover(|style| style.bg(c.track).text_color(c.foreground))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(move |_, window, _| action(window))
+        .child(Icon::new(icon).with_size(Size::Small))
+}
