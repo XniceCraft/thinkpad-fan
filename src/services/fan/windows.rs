@@ -21,7 +21,10 @@ const CMD_READ: u8 = 0x80;
 const CMD_WRITE: u8 = 0x81;
 
 const FAN: u8 = 0x2F;
+const FAN_SWITCH: u8 = 0x31;
 const FAN_SPEED: u8 = 0x84;
+
+const FAN_SELECT_BIT: u8 = 0x01;
 
 const FAN_AUTO: u8 = 0x80;
 const FAN_FULL: u8 = 0x40;
@@ -245,6 +248,15 @@ impl<P: PortIo> WindowsBackend<P> {
         }
     }
 
+    fn select_first_fan(&self) -> Result<(), FanError> {
+        let current = self.ec.read(FAN_SWITCH)?;
+        let wanted = current & !FAN_SELECT_BIT;
+        if wanted == current {
+            return Ok(());
+        }
+        self.ec.write(FAN_SWITCH, wanted)
+    }
+
     fn sample_fan(&self, high_first: bool) -> Result<Option<u16>, FanError> {
         let (low, high) = if high_first {
             let high = self.ec.read(FAN_SPEED + 1)?;
@@ -268,6 +280,7 @@ impl<P: PortIo> WindowsBackend<P> {
     }
 
     fn read_fan(&self) -> Result<Rpm, FanError> {
+        self.select_first_fan()?;
         for attempt in 0..FAN_READ_ATTEMPTS {
             if let Some(raw) = self.sample_fan(attempt % 2 == 0)? {
                 self.last_fan.store(raw, Ordering::Relaxed);
@@ -612,6 +625,32 @@ mod tests {
         let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
         assert_eq!(snapshot.fan.value(), 0);
         assert_eq!(snapshot.sensors.len(), 1);
+    }
+
+    #[test]
+    fn selects_first_fan_before_reading_speed() {
+        let ec = FakeEc::new();
+        ec.set(FAN_SWITCH, 0x81);
+        ec.set(CPU_TEMP, 55);
+        ec.set(FAN_SPEED, 0x34);
+        ec.set(FAN_SPEED + 1, 0x12);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(ec.get(FAN_SWITCH), 0x80);
+        assert_eq!(snapshot.fan.value(), 0x1234);
+    }
+
+    #[test]
+    fn keeps_fan_switch_bits_when_first_fan_already_selected() {
+        let ec = FakeEc::new();
+        ec.set(FAN_SWITCH, 0x80);
+        ec.set(CPU_TEMP, 55);
+        ec.set(FAN_SPEED, 0x34);
+        ec.set(FAN_SPEED + 1, 0x12);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(ec.get(FAN_SWITCH), 0x80);
+        assert_eq!(snapshot.fan.value(), 0x1234);
     }
 
     #[test]
