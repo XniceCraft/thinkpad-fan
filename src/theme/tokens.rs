@@ -23,10 +23,6 @@ mod palette {
         hsla(240.0 / 360.0, 0.04, 0.46, 1.0)
     }
 
-    pub fn zinc_700() -> Hsla {
-        hsla(240.0 / 360.0, 0.05, 0.26, 1.0)
-    }
-
     pub fn zinc_900() -> Hsla {
         hsla(240.0 / 360.0, 0.06, 0.10, 1.0)
     }
@@ -48,8 +44,6 @@ pub struct Semantic {
     pub selected: Hsla,
     pub selected_foreground: Hsla,
     pub accent: Hsla,
-    pub bar: Hsla,
-    pub bar_muted: Hsla,
     pub ring: Hsla,
 }
 
@@ -66,8 +60,6 @@ pub fn light() -> Semantic {
         selected: palette::zinc_900(),
         selected_foreground: palette::white(),
         accent: palette::amber_700(),
-        bar: palette::zinc_700(),
-        bar_muted: palette::zinc_200(),
         ring: palette::zinc_400(),
     }
 }
@@ -85,8 +77,6 @@ pub struct AppTokens {
     pub selected: Hsla,
     pub selected_foreground: Hsla,
     pub accent: Hsla,
-    pub bar: Hsla,
-    pub bar_muted: Hsla,
 }
 
 impl AppTokens {
@@ -103,8 +93,6 @@ impl AppTokens {
             selected: semantic.selected,
             selected_foreground: semantic.selected_foreground,
             accent: semantic.accent,
-            bar: semantic.bar,
-            bar_muted: semantic.bar_muted,
         }
     }
 }
@@ -164,10 +152,6 @@ pub mod radius {
 
     pub fn card() -> Pixels {
         px(10.0)
-    }
-
-    pub fn full() -> Pixels {
-        px(999.0)
     }
 }
 
@@ -275,14 +259,6 @@ pub mod size {
 
     pub fn stepper_value() -> Pixels {
         px(28.0)
-    }
-
-    pub fn level_bar_width() -> Pixels {
-        px(6.0)
-    }
-
-    pub fn level_bar_height() -> Pixels {
-        px(4.0)
     }
 
     pub fn log_row() -> Pixels {

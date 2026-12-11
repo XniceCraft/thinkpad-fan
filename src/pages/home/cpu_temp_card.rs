@@ -3,7 +3,7 @@ use gpui_kit::prelude::{FluentBuilder, IntoElement, ParentElement, Styled};
 use gpui_kit::{Context, SharedString, div};
 
 use crate::components::ui::card::AppCard;
-use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
+use crate::theme::tokens::{AppTokens, font_size, font_weight, size, space};
 use crate::types::{Celsius, FanLevel, Mode, Rpm};
 
 use super::HomePage;
@@ -32,9 +32,9 @@ impl HomePage {
                     .border_t_1()
                     .border_color(c.divider)
                     .items_stretch()
-                    .child(stat_field("Fan speed", speed_value(rpm, c), c))
+                    .child(stat_field("Speed", speed_value(rpm, c), c))
                     .child(divider(c))
-                    .child(stat_field("Fan level", level_value(level, mode, c), c))
+                    .child(stat_field("Level", level_value(level, mode, c), c))
                     .child(divider(c))
                     .child(stat_field("Mode", mode_value(mode, c), c)),
             )
@@ -53,7 +53,8 @@ fn stat_field(label: &'static str, value: impl IntoElement, c: AppTokens) -> imp
     v_flex()
         .flex_1()
         .min_w_0()
-        .p(space::md())
+        .px(space::xl())
+        .py(space::md())
         .gap(space::sm())
         .child(field_label(label, c))
         .child(value)
@@ -170,16 +171,11 @@ fn level_value(level: FanLevel, mode: Mode, c: AppTokens) -> impl IntoElement {
     } else {
         level.value().to_string().into()
     };
-    v_flex()
-        .gap(space::xxs())
-        .child(
-            div()
-                .text_size(font_size::lg())
-                .font_weight(font_weight::semibold())
-                .text_color(c.foreground)
-                .child(value),
-        )
-        .when(!bios, |this| this.child(level_bars(level, c)))
+    div()
+        .text_size(font_size::lg())
+        .font_weight(font_weight::semibold())
+        .text_color(c.foreground)
+        .child(value)
 }
 
 fn mode_value(mode: Mode, c: AppTokens) -> impl IntoElement {
@@ -188,17 +184,4 @@ fn mode_value(mode: Mode, c: AppTokens) -> impl IntoElement {
         .font_weight(font_weight::semibold())
         .text_color(c.foreground)
         .child(mode.label())
-}
-
-fn level_bars(level: FanLevel, c: AppTokens) -> impl IntoElement {
-    h_flex()
-        .gap(space::xxs())
-        .children((0..FanLevel::COUNT).map(move |value| {
-            let filled = value <= level.value();
-            div()
-                .w(size::level_bar_width())
-                .h(size::level_bar_height())
-                .rounded(radius::full())
-                .bg(if filled { c.bar } else { c.bar_muted })
-        }))
 }

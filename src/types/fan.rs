@@ -33,7 +33,6 @@ pub struct FanLevel(u8);
 impl FanLevel {
     pub const MIN: u8 = 0;
     pub const MAX: u8 = 7;
-    pub const COUNT: u8 = Self::MAX + 1;
 
     pub const fn new(value: u8) -> Option<Self> {
         if value <= Self::MAX {

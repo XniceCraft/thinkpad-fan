@@ -42,7 +42,7 @@ pub fn apply(cx: &mut App) {
         theme.colors.table_even = colors.track;
         theme.colors.table_hover = colors.track;
         theme.colors.scrollbar = colors.surface;
-        theme.colors.scrollbar_thumb = colors.bar_muted;
+        theme.colors.scrollbar_thumb = colors.border;
         theme.colors.scrollbar_thumb_hover = colors.ring;
     });
     cx.set_global(AppTokens::new(&colors));

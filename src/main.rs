@@ -8,7 +8,7 @@ mod theme;
 pub(crate) use thinkpad_fan::{providers, types};
 
 use gpui_kit::assets::AllAssets;
-use gpui_kit::{AppContext, TitlebarOptions, WindowBounds, WindowOptions, application};
+use gpui_kit::{AppContext, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, application};
 
 use crate::app::AppRoot;
 use crate::providers::fan::FanProvider;
@@ -35,10 +35,9 @@ fn main() {
             }),
             ..WindowOptions::default()
         };
-        if let Err(error) = gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| AppRoot::new(window, cx))
-        }) {
-            eprintln!("failed to open window: {error}");
-        }
+        })
+        .detach_and_log_err(cx);
     });
 }
