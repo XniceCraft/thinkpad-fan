@@ -1,4 +1,5 @@
 use std::io;
+use std::sync::{Arc, OnceLock};
 
 use crate::types::fan::{FanLevel, Mode, Snapshot};
 
@@ -121,4 +122,16 @@ pub fn probe() -> Result<Box<dyn FanBackend>, FanError> {
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn probe() -> Result<Box<dyn FanBackend>, FanError> {
     Err(FanError::Unavailable)
+}
+
+static ACTIVE: OnceLock<Arc<dyn FanBackend>> = OnceLock::new();
+
+pub fn install(backend: Arc<dyn FanBackend>) {
+    let _ = ACTIVE.set(backend);
+}
+
+pub fn restore_safe() {
+    if let Some(backend) = ACTIVE.get() {
+        backend.restore_safe();
+    }
 }

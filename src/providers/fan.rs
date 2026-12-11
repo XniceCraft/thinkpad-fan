@@ -7,7 +7,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task
 use crate::logic::failsafe::{Failsafe, Guard};
 use crate::logic::smart_curve;
 use crate::services::fan::{
-    Capabilities, FanBackend, FanControl, FanError, UnavailableBackend, probe,
+    Capabilities, FanBackend, FanControl, FanError, UnavailableBackend, install, probe,
 };
 use crate::types::fan::{Celsius, FanLevel, LogEntry, LogSource, Mode, Rpm, Snapshot};
 
@@ -70,6 +70,7 @@ impl FanProvider {
             Ok(backend) => Arc::from(backend),
             Err(_) => Arc::new(UnavailableBackend),
         };
+        install(backend.clone());
         let entity = cx.new(|cx| FanProvider::new(backend, cx));
         cx.set_global(GlobalFan(entity));
     }

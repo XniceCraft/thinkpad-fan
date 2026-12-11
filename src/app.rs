@@ -5,13 +5,53 @@ use gpui_kit::prelude::{
     StatefulInteractiveElement, Styled,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, MouseButton, ScrollHandle, SharedString, Window,
-    WindowControlArea, div,
+    App, AppContext as _, Context, Entity, MouseButton, ScrollHandle, SharedString, TaskExt,
+    TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div,
 };
 
 use crate::pages::home::HomePage;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
 use crate::types::Layout;
+
+pub fn open(cx: &mut App) {
+    gpui_kit::open_window(window_options(), cx, |window, cx| {
+        cx.new(|cx| AppRoot::new(window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
+pub fn open_or_focus(cx: &mut App) {
+    let Some(handle) = cx.windows().first().copied() else {
+        open(cx);
+        return;
+    };
+    if let Err(error) = handle.update(cx, |_, window, _| window.activate_window()) {
+        thinkpad_fan::debug_log!("window: activate failed: {error}");
+    }
+}
+
+pub fn toggle(cx: &mut App) {
+    let Some(handle) = cx.windows().first().copied() else {
+        open(cx);
+        return;
+    };
+    if let Err(error) = handle.update(cx, |_, window, _| window.remove_window()) {
+        thinkpad_fan::debug_log!("window: remove failed: {error}");
+    }
+}
+
+pub fn window_options() -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(size::window_bounds())),
+        window_min_size: Some(size::window_min_size()),
+        titlebar: Some(TitlebarOptions {
+            title: Some("TPFanControl".into()),
+            appears_transparent: true,
+            traffic_light_position: None,
+        }),
+        ..WindowOptions::default()
+    }
+}
 
 pub struct AppRoot {
     home: Entity<HomePage>,
