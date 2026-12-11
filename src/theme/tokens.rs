@@ -111,107 +111,95 @@ impl AppTokens {
 
 impl Global for AppTokens {}
 
-const SCALE: f32 = 0.773;
-
-fn scaled(value: f32) -> f32 {
-    value * SCALE
-}
-
 pub mod space {
     use gpui_kit::{Pixels, px};
-
-    use super::scaled;
 
     pub fn none() -> Pixels {
         px(0.0)
     }
 
     pub fn xxs() -> Pixels {
-        px(scaled(2.0))
+        px(2.0)
     }
 
     pub fn xs() -> Pixels {
-        px(scaled(4.0))
+        px(3.0)
     }
 
     pub fn sm() -> Pixels {
-        px(scaled(6.0))
+        px(4.0)
     }
 
     pub fn md() -> Pixels {
-        px(scaled(8.0))
+        px(6.0)
     }
 
     pub fn lg() -> Pixels {
-        px(scaled(12.0))
+        px(8.0)
     }
 
     pub fn xl() -> Pixels {
-        px(scaled(16.0))
+        px(12.0)
     }
 
     pub fn xxl() -> Pixels {
-        px(scaled(20.0))
+        px(16.0)
     }
 }
 
 pub mod radius {
     use gpui_kit::{Pixels, px};
 
-    use super::scaled;
-
     pub fn sm() -> Pixels {
-        px(scaled(6.0))
+        px(4.0)
     }
 
     pub fn md() -> Pixels {
-        px(scaled(8.0))
+        px(6.0)
     }
 
     pub fn lg() -> Pixels {
-        px(scaled(12.0))
+        px(8.0)
     }
 
     pub fn card() -> Pixels {
-        px(scaled(14.0))
+        px(10.0)
     }
 
     pub fn full() -> Pixels {
-        px(scaled(999.0))
+        px(999.0)
     }
 }
 
 pub mod font_size {
     use gpui_kit::{Rems, rems};
 
-    use super::scaled;
-
     pub fn xs() -> Rems {
-        rems(scaled(0.6875))
+        rems(0.6875)
     }
 
     pub fn sm() -> Rems {
-        rems(scaled(0.75))
+        rems(0.75)
     }
 
     pub fn md() -> Rems {
-        rems(scaled(0.8125))
+        rems(0.875)
     }
 
     pub fn lg() -> Rems {
-        rems(scaled(0.9375))
+        rems(1.0)
     }
 
     pub fn xl() -> Rems {
-        rems(scaled(1.125))
+        rems(1.125)
     }
 
     pub fn xxl() -> Rems {
-        rems(scaled(1.5))
+        rems(1.5)
     }
 
     pub fn display() -> Rems {
-        rems(scaled(4.0))
+        rems(3.0)
     }
 }
 
@@ -238,8 +226,6 @@ pub mod font_weight {
 pub mod size {
     use gpui_kit::{Bounds, Pixels, Size, point, px, size};
 
-    use super::scaled;
-
     pub fn window_bounds() -> Bounds<Pixels> {
         Bounds {
             origin: point(px(180.0), px(120.0)),
@@ -260,11 +246,11 @@ pub mod size {
     }
 
     pub fn title_bar() -> Pixels {
-        px(scaled(44.0))
+        px(40.0)
     }
 
     pub fn icon_button() -> Pixels {
-        px(scaled(28.0))
+        px(24.0)
     }
 
     pub fn hairline() -> Pixels {
@@ -272,50 +258,50 @@ pub mod size {
     }
 
     pub fn left_column() -> Pixels {
-        px(scaled(380.0))
+        px(288.0)
     }
 
     pub fn segmented() -> Pixels {
-        px(scaled(34.0))
+        px(28.0)
     }
 
     pub fn control_small() -> Pixels {
-        px(scaled(30.0))
+        px(24.0)
     }
 
     pub fn control() -> Pixels {
-        px(scaled(40.0))
+        px(32.0)
     }
 
     pub fn stepper_value() -> Pixels {
-        px(scaled(36.0))
+        px(28.0)
     }
 
     pub fn level_bar_width() -> Pixels {
-        px(scaled(7.0))
+        px(6.0)
     }
 
     pub fn level_bar_height() -> Pixels {
-        px(scaled(5.0))
+        px(4.0)
     }
 
     pub fn log_row() -> Pixels {
-        px(scaled(30.0))
+        px(26.0)
     }
 
     pub fn log_time_column() -> Pixels {
-        px(scaled(62.0))
+        px(48.0)
     }
 
     pub fn table_row() -> Pixels {
-        px(scaled(38.0))
+        px(28.0)
     }
 
     pub fn sensor_index_column() -> Pixels {
-        px(scaled(36.0))
+        px(28.0)
     }
 
     pub fn sensor_temp_column() -> Pixels {
-        px(scaled(52.0))
+        px(44.0)
     }
 }

@@ -49,7 +49,7 @@ impl AppChoiceGrid {
 impl RenderOnce for AppChoiceGrid {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
-        let mut row = h_flex().id(self.id.clone()).w_full().gap(space::md());
+        let mut row = h_flex().id(self.id.clone()).w_full().gap(space::sm());
 
         for (ix, item) in self.items.iter().enumerate() {
             let selected = ix == self.selected;
@@ -92,7 +92,7 @@ impl RenderOnce for AppChoiceGrid {
             if !self.icon_only {
                 content = content.child(
                     div()
-                        .text_size(font_size::lg())
+                        .text_size(font_size::sm())
                         .font_weight(font_weight::medium())
                         .child(item.label.clone()),
                 );

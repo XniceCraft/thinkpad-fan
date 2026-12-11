@@ -16,8 +16,8 @@ impl AppCard {
     pub fn new() -> Self {
         Self {
             children: Vec::new(),
-            padding: space::xxl(),
-            gap: space::xxl(),
+            padding: space::xl(),
+            gap: space::lg(),
             grow: false,
         }
     }

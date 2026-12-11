@@ -22,7 +22,7 @@ impl HomePage {
             .gap(space::none())
             .child(
                 v_flex()
-                    .p(space::xxl())
+                    .p(space::xl())
                     .gap(space::lg())
                     .child(section_label("CPU temperature", c))
                     .child(temp_summary(temperature, max, c)),
@@ -53,8 +53,8 @@ fn stat_field(label: &'static str, value: impl IntoElement, c: AppTokens) -> imp
     v_flex()
         .flex_1()
         .min_w_0()
-        .p(space::xl())
-        .gap(space::md())
+        .p(space::md())
+        .gap(space::sm())
         .child(field_label(label, c))
         .child(value)
 }
@@ -80,7 +80,7 @@ fn temp_value(temperature: i16, c: AppTokens) -> impl IntoElement {
         )
         .child(
             div()
-                .pb(space::md())
+                .pb(space::sm())
                 .text_size(font_size::xl())
                 .font_weight(font_weight::medium())
                 .text_color(c.accent)

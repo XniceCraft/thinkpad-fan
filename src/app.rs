@@ -61,7 +61,7 @@ impl AppRoot {
                     .h_full()
                     .min_w_0()
                     .items_center()
-                    .pl(space::xxl())
+                    .pl(space::xl())
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                         if !window.default_prevented() {

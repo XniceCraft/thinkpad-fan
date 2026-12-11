@@ -64,13 +64,13 @@ impl HomePage {
             .h_full()
             .min_h_0()
             .items_stretch()
-            .gap(space::xxl())
+            .gap(space::lg())
             .child(
                 v_flex()
                     .w(size::left_column())
                     .flex_shrink_0()
                     .min_h_0()
-                    .gap(space::xxl())
+                    .gap(space::lg())
                     .child(self.cpu_temp_card(cx))
                     .child(self.sensors_card(cx)),
             )
@@ -79,7 +79,7 @@ impl HomePage {
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
-                    .gap(space::xxl())
+                    .gap(space::lg())
                     .child(self.mode_card(cx))
                     .child(self.log_card(cx)),
             )
@@ -90,7 +90,7 @@ impl HomePage {
             .w_full()
             .min_h_full()
             .justify_start()
-            .gap(space::xl())
+            .gap(space::lg())
             .child(self.cpu_temp_card(cx))
             .child(self.mode_card(cx))
     }
