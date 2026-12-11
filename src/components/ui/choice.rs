@@ -4,7 +4,7 @@ use gpui_kit::prelude::{
     FluentBuilder, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     StatefulInteractiveElement, Styled,
 };
-use gpui_kit::{App, SharedString, Window};
+use gpui_kit::{App, SharedString, Window, div};
 
 use crate::components::ui::segmented::SegmentHandler;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
@@ -20,6 +20,7 @@ pub struct AppChoiceGrid {
     id: SharedString,
     items: Vec<ChoiceItem>,
     selected: usize,
+    icon_only: bool,
     handlers: Vec<SegmentHandler>,
 }
 
@@ -29,8 +30,14 @@ impl AppChoiceGrid {
             id: id.into(),
             items,
             selected,
+            icon_only: false,
             handlers: Vec::new(),
         }
+    }
+
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        self.icon_only = icon_only;
+        self
     }
 
     pub fn on_select(mut self, handlers: Vec<SegmentHandler>) -> Self {
@@ -58,10 +65,9 @@ impl RenderOnce for AppChoiceGrid {
             let mut button = v_flex()
                 .id(SharedString::from(format!("{}-{}", self.id, item.label)))
                 .flex_1()
-                .h(size::mode_button())
+                .h(size::control())
                 .items_center()
                 .justify_center()
-                .gap(space::sm())
                 .rounded(radius::lg())
                 .border_1()
                 .border_color(if selected && !item.disabled {
@@ -73,18 +79,25 @@ impl RenderOnce for AppChoiceGrid {
                 .when(selected && !item.disabled, |this| this.bg(c.selected))
                 .when(!selected && !item.disabled, |this| {
                     this.hover(|style| style.bg(c.track))
-                })
+                });
+            let mut content = h_flex()
+                .items_center()
+                .justify_center()
+                .gap(space::sm())
                 .child(
                     Icon::new(item.icon)
                         .with_size(Size::Medium)
                         .text_color(foreground),
-                )
-                .child(
-                    v_flex()
+                );
+            if !self.icon_only {
+                content = content.child(
+                    div()
                         .text_size(font_size::lg())
                         .font_weight(font_weight::medium())
                         .child(item.label.clone()),
                 );
+            }
+            button = button.child(content);
 
             if !item.disabled
                 && let Some(handler) = handler

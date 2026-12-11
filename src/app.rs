@@ -1,7 +1,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::{
-    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
+    FluentBuilder, InteractiveElement, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement, Styled,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, MouseButton, ScrollHandle, SharedString, Window,
@@ -135,7 +136,8 @@ impl AppRoot {
 impl Render for AppRoot {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
-        let padding = match self.home.read(cx).layout() {
+        let layout = self.home.read(cx).layout();
+        let padding = match layout {
             Layout::Default => space::xxl(),
             Layout::Compact => space::xl(),
         };
@@ -153,7 +155,8 @@ impl Render for AppRoot {
                     .track_scroll(&self.content_scroll)
                     .child(
                         v_flex()
-                            .min_h_full()
+                            .when(layout == Layout::Default, |this| this.h_full().min_h_0())
+                            .when(layout == Layout::Compact, Styled::min_h_full)
                             .w_full()
                             .p(padding)
                             .child(self.home.clone()),

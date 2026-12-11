@@ -12,7 +12,7 @@ use crate::components::ui::segmented::SegmentHandler;
 use crate::components::ui::stepper::AppStepper;
 use crate::providers::fan::FanNotice;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
-use crate::types::{FanLevel, Mode};
+use crate::types::{FanLevel, Layout, Mode};
 
 use super::HomePage;
 
@@ -51,7 +51,11 @@ impl HomePage {
                     .font_weight(font_weight::medium())
                     .child("Mode"),
             )
-            .child(AppChoiceGrid::new("mode", items, mode.index()).on_select(handlers))
+            .child(
+                AppChoiceGrid::new("mode", items, mode.index())
+                    .icon_only(self.layout() == Layout::Compact)
+                    .on_select(handlers),
+            )
             .child(manual_control(self, cx))
     }
 }

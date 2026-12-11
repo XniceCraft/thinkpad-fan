@@ -11,7 +11,7 @@ use crate::services::fan::{
 };
 use crate::types::fan::{Celsius, FanLevel, LogEntry, LogSource, Mode, Rpm, Snapshot};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const LOG_CAPACITY: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

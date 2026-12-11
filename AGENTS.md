@@ -2,8 +2,7 @@
 
 **Do:**
 
-- Follow YAGNI
-- Follow code conventions (see guidelines below)
+- No code duplication (check stdlib, library, user components, and user own function)
 - [!IMPORTANT] Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo check` after every implementation.
 - [ALWAYS!] Clasify the task and read relevant guidelines
 - [ALWAYS!] Always use relevant skills
@@ -16,7 +15,7 @@
 - [NEVER!] Write comments, except the code block not self described
 - Add crates or change features in `Cargo.toml` without permission
 - Create other feature even it's related, it must be user asked
-- Run the app (`cargo run`) or release builds without being asked
+- Run the app `cargo run`
 - Use `unwrap()` / `expect()` outside tests and `main`
 
 ## Guidelines
@@ -30,10 +29,4 @@
 | Design tokens — single source of truth (Tailwind `@theme` equivalent)  | [frontend/tokens.md](.ai/guidelines/frontend/tokens.md) |
 | Page & routing examples                                                | [frontend/page.md](.ai/guidelines/frontend/page.md)     |
 | Forms & validation                                                     | [frontend/form.md](.ai/guidelines/frontend/form.md)     |
-| Testing                                                                | `gpui-testing` skill + `rust.md`                        |
 
-## Exploration rules
-- Do not browse ~/.cargo or target/. Don't read GPUI source unless a compile error requires it.
-- Search with rg first, then read only the matching line ranges.
-- Don't guess endlessly about APIs: write it, run `cargo check`, fix errors.
-- Run: cargo check --message-format=short 2>&1 | head -40

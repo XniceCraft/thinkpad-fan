@@ -252,7 +252,7 @@ pub mod size {
     }
 
     pub fn compact_size() -> Size<Pixels> {
-        size(px(296.0), px(368.0))
+        size(px(296.0), px(404.0))
     }
 
     pub fn window_min_size() -> Size<Pixels> {
@@ -291,16 +291,8 @@ pub mod size {
         px(scaled(36.0))
     }
 
-    pub fn mode_button() -> Pixels {
-        px(scaled(60.0))
-    }
-
-    pub fn fan_level_column() -> Pixels {
-        px(scaled(186.0))
-    }
-
     pub fn level_bar_width() -> Pixels {
-        px(scaled(14.0))
+        px(scaled(7.0))
     }
 
     pub fn level_bar_height() -> Pixels {

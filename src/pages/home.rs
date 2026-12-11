@@ -61,13 +61,15 @@ impl HomePage {
     fn default_layout(&self, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .w_full()
-            .min_h_full()
-            .items_start()
+            .h_full()
+            .min_h_0()
+            .items_stretch()
             .gap(space::xxl())
             .child(
                 v_flex()
                     .w(size::left_column())
                     .flex_shrink_0()
+                    .min_h_0()
                     .gap(space::xxl())
                     .child(self.cpu_temp_card(cx))
                     .child(self.sensors_card(cx)),
@@ -76,6 +78,7 @@ impl HomePage {
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .min_h_0()
                     .gap(space::xxl())
                     .child(self.mode_card(cx))
                     .child(self.log_card(cx)),
@@ -88,7 +91,7 @@ impl HomePage {
             .min_h_full()
             .justify_start()
             .gap(space::xl())
-            .child(self.cpu_temp_card_compact(cx))
+            .child(self.cpu_temp_card(cx))
             .child(self.mode_card(cx))
     }
 }
