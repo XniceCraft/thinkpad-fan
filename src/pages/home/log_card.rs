@@ -56,7 +56,7 @@ impl HomePage {
 
 fn log_row(entry: &LogEntry, c: AppTokens) -> impl IntoElement {
     h_flex()
-        .h(size::log_row())
+        .min_h(size::log_row())
         .flex_shrink_0()
         .items_center()
         .gap(space::md())
@@ -86,6 +86,8 @@ fn log_row(entry: &LogEntry, c: AppTokens) -> impl IntoElement {
                 .min_w_0()
                 .text_size(font_size::sm())
                 .text_color(c.muted_foreground)
+                .line_clamp(2)
+                .text_ellipsis()
                 .child(entry.message.clone()),
         )
 }

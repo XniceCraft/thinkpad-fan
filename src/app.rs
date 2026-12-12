@@ -7,18 +7,19 @@ use gpui_kit::prelude::{
     StatefulInteractiveElement, Styled,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, MouseButton, ScrollHandle, SharedString, TaskExt,
-    TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div,
+    App, AppContext as _, Bounds, Context, Entity, MouseButton, ScrollHandle, SharedString,
+    TaskExt, TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div,
 };
 
 use crate::components::ui::icon_button::AppIconButton;
+use crate::config::{self, Settings};
 use crate::pages::home::HomePage;
 use crate::theme::apply;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
 use crate::types::Layout;
 
 pub fn open(cx: &mut App) {
-    gpui_kit::open_window(window_options(), cx, |window, cx| {
+    gpui_kit::open_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| AppRoot::new(window, cx))
     })
     .detach_and_log_err(cx);
@@ -44,9 +45,16 @@ pub fn toggle(cx: &mut App) {
     }
 }
 
-pub fn window_options() -> WindowOptions {
+pub fn window_options(cx: &App) -> WindowOptions {
+    let bounds = match cx.global::<Settings>().layout {
+        Layout::Default => size::window_bounds(),
+        Layout::Compact => Bounds {
+            origin: size::window_bounds().origin,
+            size: size::compact_size(),
+        },
+    };
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(size::window_bounds())),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size::window_min_size()),
         titlebar: Some(TitlebarOptions {
             title: Some("Thinkpad Fan".into()),
@@ -155,6 +163,9 @@ impl AppRoot {
                 .child(Icon::new(layout.icon()).with_size(Size::Small))
                 .on_click(move |_, window, cx| {
                     home.update(cx, |page, cx| page.set_layout(layout, cx));
+                    if let Err(error) = config::update_layout(layout, cx) {
+                        thinkpad_fan::debug_log!("config: save ui failed: {error}");
+                    }
                     window.resize(match layout {
                         Layout::Default => size::window_size(),
                         Layout::Compact => size::compact_size(),

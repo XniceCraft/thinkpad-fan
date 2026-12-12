@@ -1,7 +1,7 @@
 use gpui_kit::App;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
 
-use crate::theme::config;
+use crate::config;
 use crate::theme::tokens::{self, AppTokens};
 
 pub fn apply(mode: ThemeMode, cx: &mut App) {
@@ -59,7 +59,7 @@ pub fn toggle(cx: &mut App) {
         ThemeMode::Dark
     };
     apply(mode, cx);
-    if let Err(error) = config::save(mode) {
+    if let Err(error) = config::update_theme(mode, cx) {
         thinkpad_fan::debug_log!("theme: save config failed: {error}");
     }
 }

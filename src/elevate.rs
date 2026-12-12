@@ -30,7 +30,7 @@ pub fn ensure_elevated() {
     if relaunch() {
         std::process::exit(0);
     }
-    show_warning();
+    show_warning("Run this app as an administrator.");
     std::process::exit(1);
 }
 
@@ -69,7 +69,11 @@ fn relaunch() -> bool {
     result.addr() > 32
 }
 
-fn show_warning() {
+pub fn show_pawnio_warning() {
+    show_warning("PawnIO driver was not detected, or fan sensor information could not be read.");
+}
+
+fn show_warning(message: &str) {
     let Ok(user) = (unsafe { Library::new(USER) }) else {
         thinkpad_fan::debug_log!("elevate: user32.dll unavailable");
         return;
@@ -78,7 +82,7 @@ fn show_warning() {
         thinkpad_fan::debug_log!("elevate: MessageBoxW unavailable");
         return;
     };
-    let message = wide("Run this app as an administrator.");
+    let message = wide(message);
     let title = wide("Thinkpad Fan");
     unsafe {
         dialog(

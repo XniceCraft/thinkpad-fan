@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{App, QuitMode};
 use thinkpad_fan::debug_log;
@@ -8,10 +8,10 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 
 use crate::app;
 use crate::providers::fan::FanProvider;
-use crate::types::fan::Mode;
+use crate::types::fan::{Celsius, Mode};
 
-const ICON_SIZE: u16 = 32;
 const EVENT_POLL: Duration = Duration::from_millis(100);
+const ICON_REFRESH: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -73,7 +73,7 @@ fn build(cx: &mut App) -> Result<(), TrayError> {
 
     let tray = TrayIconBuilder::new()
         .with_tooltip("Thinkpad Fan")
-        .with_icon(icon()?)
+        .with_icon(icon_for(None, tray_icon_size())?)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;
@@ -83,32 +83,154 @@ fn build(cx: &mut App) -> Result<(), TrayError> {
     Ok(())
 }
 
-fn icon() -> Result<Icon, tray_icon::BadIcon> {
-    let radius = f32::from(ICON_SIZE) / 2.0;
-    let center = radius - 0.5;
-    let mut rgba = Vec::with_capacity(usize::from(ICON_SIZE) * usize::from(ICON_SIZE) * 4);
-    for y in 0..ICON_SIZE {
-        for x in 0..ICON_SIZE {
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn tray_icon_size() -> u16 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
+
+    // SAFETY: SM_CXSMICON is a valid metric with no preconditions.
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    u16::try_from(size).unwrap_or(32).clamp(16, 64)
+}
+
+#[cfg(not(windows))]
+fn tray_icon_size() -> u16 {
+    32
+}
+
+fn icon_for(temp: Option<Celsius>, size: u16) -> Result<Icon, tray_icon::BadIcon> {
+    let (background, foreground) = match temp {
+        Some(temp) => colors(temp.value()),
+        None => ([107, 114, 128], [255, 255, 255]),
+    };
+    let text: Vec<[u8; 5]> =
+        temp.map_or_default(|temp| temp.value().to_string().chars().filter_map(glyph).collect());
+    let (scale, text_width, text_height) = text_geometry(text.len(), size);
+    let origin_x = (i32::from(size) - text_width) / 2;
+    let origin_y = (i32::from(size) - text_height) / 2;
+    let center = f32::from(size) / 2.0 - 0.5;
+    let mut rgba = Vec::with_capacity(usize::from(size) * usize::from(size) * 4);
+    for y in 0..size {
+        for x in 0..size {
             let dx = f32::from(x) - center;
             let dy = f32::from(y) - center;
             let distance = (dx * dx + dy * dy).sqrt();
-            let pixel = if distance > radius - 1.0 {
-                [0, 0, 0, 0]
-            } else if distance > 5.0 && (2.0 * dy.atan2(dx)).sin().abs() > 0.72 {
-                [255, 255, 255, 255]
+            let blade = temp.is_none()
+                && distance > f32::from(size) / 6.0
+                && (2.0 * dy.atan2(dx)).sin().abs() > 0.72;
+            let rgb = if text_pixel(
+                &text,
+                i32::from(x) - origin_x,
+                i32::from(y) - origin_y,
+                scale,
+            ) {
+                foreground
+            } else if blade {
+                [255, 255, 255]
             } else {
-                [31, 111, 235, 255]
+                background
+            };
+            let pixel = if inside_rounded(x, y, size) {
+                [rgb[0], rgb[1], rgb[2], 255]
+            } else {
+                [0, 0, 0, 0]
             };
             rgba.extend_from_slice(&pixel);
         }
     }
-    Icon::from_rgba(rgba, u32::from(ICON_SIZE), u32::from(ICON_SIZE))
+    Icon::from_rgba(rgba, u32::from(size), u32::from(size))
+}
+
+fn colors(value: i16) -> ([u8; 3], [u8; 3]) {
+    match value {
+        ..=49 => ([31, 111, 235], [255, 255, 255]),
+        50..=64 => ([22, 163, 74], [255, 255, 255]),
+        65..=74 => ([234, 179, 8], [24, 24, 27]),
+        75..=84 => ([234, 88, 12], [255, 255, 255]),
+        _ => ([220, 38, 38], [255, 255, 255]),
+    }
+}
+
+fn glyph(ch: char) -> Option<[u8; 5]> {
+    Some(match ch {
+        '0' => [0b111, 0b101, 0b101, 0b101, 0b111],
+        '1' => [0b010, 0b110, 0b010, 0b010, 0b111],
+        '2' => [0b111, 0b001, 0b111, 0b100, 0b111],
+        '3' => [0b111, 0b001, 0b111, 0b001, 0b111],
+        '4' => [0b101, 0b101, 0b111, 0b001, 0b001],
+        '5' => [0b111, 0b100, 0b111, 0b001, 0b111],
+        '6' => [0b111, 0b100, 0b111, 0b101, 0b111],
+        '7' => [0b111, 0b001, 0b001, 0b010, 0b010],
+        '8' => [0b111, 0b101, 0b111, 0b101, 0b111],
+        '9' => [0b111, 0b101, 0b111, 0b001, 0b111],
+        '-' => [0, 0, 0b111, 0, 0],
+        _ => return None,
+    })
+}
+
+fn text_geometry(count: usize, size: u16) -> (i32, i32, i32) {
+    let count = i32::try_from(count).unwrap_or(0);
+    let mut scale = i32::from(size / 8).max(1);
+    let width = |scale: i32| {
+        if count == 0 {
+            0
+        } else {
+            count * 4 * scale - scale
+        }
+    };
+    while width(scale) > i32::from(size) - 2 && scale > 1 {
+        scale -= 1;
+    }
+    (scale, width(scale), 5 * scale)
+}
+
+fn text_pixel(text: &[[u8; 5]], x: i32, y: i32, scale: i32) -> bool {
+    let stride = 4 * scale;
+    if x < 0 || y < 0 || y >= 5 * scale || x % stride >= 3 * scale {
+        return false;
+    }
+    let Some(glyph) = text.get(usize::try_from(x / stride).unwrap_or(usize::MAX)) else {
+        return false;
+    };
+    let Some(bits) = glyph.get(usize::try_from(y / scale).unwrap_or(usize::MAX)) else {
+        return false;
+    };
+    bits & (1 << (2 - (x % stride) / scale)) != 0
+}
+
+fn inside_rounded(x: u16, y: u16, size: u16) -> bool {
+    let size = f32::from(size);
+    let corner = size / 8.0;
+    let px = f32::from(x) + 0.5;
+    let py = f32::from(y) + 0.5;
+    let dx = px - px.clamp(corner, size - corner);
+    let dy = py - py.clamp(corner, size - corner);
+    dx * dx + dy * dy <= corner * corner
+}
+
+fn refresh_icon(temp: Option<Celsius>, size: u16) {
+    let icon = match icon_for(temp, size) {
+        Ok(icon) => icon,
+        Err(error) => {
+            debug_log!("tray: icon failed: {error}");
+            return;
+        }
+    };
+    TRAY.with(|slot| {
+        if let Some(tray) = slot.borrow().as_ref()
+            && let Err(error) = tray.set_icon(Some(icon))
+        {
+            debug_log!("tray: set icon failed: {error}");
+        }
+    });
 }
 
 fn spawn_events(cx: &mut App) {
     let menu_events = MenuEvent::receiver();
     let tray_events = TrayIconEvent::receiver();
     cx.spawn(async move |cx| {
+        let mut last_check: Option<Instant> = None;
+        let mut last_state: Option<(Option<i16>, u16)> = None;
         loop {
             for event in menu_events.try_iter() {
                 cx.update(|app| handle(&event.id.0, app));
@@ -123,6 +245,17 @@ fn spawn_events(cx: &mut App) {
                     }
                 ) {
                     cx.update(app::toggle);
+                }
+            }
+            if last_check.is_none_or(|checked| checked.elapsed() >= ICON_REFRESH) {
+                last_check = Some(Instant::now());
+                let hottest = cx.update(|app| FanProvider::global(app).read(app).hottest());
+                let value = hottest.map(Celsius::value);
+                let size = tray_icon_size();
+                let state = (value, size);
+                if last_state != Some(state) {
+                    last_state = Some(state);
+                    refresh_icon(hottest, size);
                 }
             }
             cx.background_executor().timer(EVENT_POLL).await;
@@ -177,6 +310,68 @@ mod tests {
 
     #[test]
     fn icon_builds() {
-        assert!(icon().is_ok());
+        for size in [16_u16, 20, 24, 32] {
+            assert!(icon_for(None, size).is_ok());
+            assert!(icon_for(Some(Celsius::new(72)), size).is_ok());
+            assert!(icon_for(Some(Celsius::new(100)), size).is_ok());
+        }
+    }
+
+    #[test]
+    fn color_bands_change_with_temperature() {
+        let bands = [40, 55, 70, 80, 90].map(|value| colors(value).0);
+        for pair in bands.windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+        assert_eq!(colors(70).1, [24, 24, 27]);
+        assert_eq!(colors(40).1, [255, 255, 255]);
+    }
+
+    #[test]
+    fn glyphs_cover_digits_and_minus() {
+        for ch in "0123456789-".chars() {
+            assert!(glyph(ch).is_some());
+        }
+        assert!(glyph('x').is_none());
+    }
+
+    #[test]
+    fn marks_scaled_glyph_pixels() {
+        if let Some(eight) = glyph('8') {
+            let text = [eight];
+            assert!(text_pixel(&text, 0, 0, 2));
+            assert!(text_pixel(&text, 5, 0, 2));
+            assert!(!text_pixel(&text, 6, 0, 2));
+            assert!(!text_pixel(&text, 2, 2, 2));
+            assert!(!text_pixel(&text, -1, 0, 2));
+            assert!(text_pixel(&text, 8, 14, 3));
+            assert!(!text_pixel(&text, 9, 0, 3));
+        }
+    }
+
+    #[test]
+    fn glyph_geometry_fills_icon() {
+        assert_eq!(text_geometry(0, 32), (4, 0, 20));
+        assert_eq!(text_geometry(1, 32), (4, 12, 20));
+        assert_eq!(text_geometry(2, 32), (4, 28, 20));
+        assert_eq!(text_geometry(3, 32), (2, 22, 10));
+        assert_eq!(text_geometry(2, 16), (2, 14, 10));
+        assert_eq!(text_geometry(2, 20), (2, 14, 10));
+        assert_eq!(text_geometry(2, 24), (3, 21, 15));
+        assert_eq!(text_geometry(3, 16), (1, 11, 5));
+        assert_eq!(text_geometry(3, 24), (2, 22, 10));
+    }
+
+    #[test]
+    fn rounded_mask_keeps_edges_and_cuts_corners() {
+        assert!(inside_rounded(0, 16, 32));
+        assert!(inside_rounded(16, 0, 32));
+        assert!(inside_rounded(31, 16, 32));
+        assert!(inside_rounded(2, 2, 32));
+        assert!(inside_rounded(0, 8, 16));
+        assert!(!inside_rounded(0, 0, 32));
+        assert!(!inside_rounded(31, 31, 32));
+        assert!(!inside_rounded(0, 1, 32));
+        assert!(!inside_rounded(0, 0, 16));
     }
 }

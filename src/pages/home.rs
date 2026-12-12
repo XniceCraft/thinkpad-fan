@@ -2,6 +2,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::{IntoElement, ParentElement, Render, Styled};
 use gpui_kit::{Context, Entity, ScrollHandle, Subscription, Window};
 
+use crate::config::Settings;
 use crate::providers::fan::FanProvider;
 use crate::theme::tokens::{size, space};
 use crate::types::{Layout, SensorFilter};
@@ -25,7 +26,7 @@ impl HomePage {
         let fan = FanProvider::global(cx);
         let fan_subscription = cx.observe(&fan, |_, _, cx| cx.notify());
         Self {
-            layout: Layout::Default,
+            layout: cx.global::<Settings>().layout,
             sensor_filter: SensorFilter::Active,
             fan,
             sensors_scroll: ScrollHandle::default(),

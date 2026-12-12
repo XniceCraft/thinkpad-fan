@@ -1,5 +1,6 @@
 mod app;
 mod components;
+mod config;
 #[cfg(windows)]
 mod elevate;
 mod pages;
@@ -14,9 +15,9 @@ pub(crate) use thinkpad_fan::{providers, types};
 use gpui_kit::application;
 use gpui_kit::assets::AllAssets;
 
+use crate::config::Settings;
 use crate::providers::fan::FanProvider;
 use crate::theme::apply::apply;
-use crate::theme::config;
 
 fn main() {
     thinkpad_fan::debug::init();
@@ -31,12 +32,17 @@ fn main() {
 
     application.run(|cx| {
         gpui_kit::init(cx);
-        FanProvider::init(cx);
-        let mode = config::load().unwrap_or_else(|error| {
-            thinkpad_fan::debug_log!("theme: load config failed: {error}");
-            config::DEFAULT_MODE
+        let available = FanProvider::init(cx);
+        #[cfg(windows)]
+        if !available {
+            elevate::show_pawnio_warning();
+        }
+        let settings = config::load().unwrap_or_else(|error| {
+            thinkpad_fan::debug_log!("config: load failed: {error}");
+            Settings::default()
         });
-        apply(mode, cx);
+        cx.set_global(settings);
+        apply(settings.theme, cx);
 
         #[cfg(any(windows, target_os = "linux"))]
         if !tray::init(cx) {

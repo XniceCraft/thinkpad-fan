@@ -65,14 +65,15 @@ pub struct FanProvider {
 }
 
 impl FanProvider {
-    pub fn init(cx: &mut App) {
-        let backend: Arc<dyn FanBackend> = match probe() {
-            Ok(backend) => Arc::from(backend),
-            Err(_) => Arc::new(UnavailableBackend),
+    pub fn init(cx: &mut App) -> bool {
+        let (backend, available): (Arc<dyn FanBackend>, bool) = match probe() {
+            Ok(backend) => (Arc::from(backend), true),
+            Err(_) => (Arc::new(UnavailableBackend), false),
         };
         install(backend.clone());
         let entity = cx.new(|cx| FanProvider::new(backend, cx));
         cx.set_global(GlobalFan(entity));
+        available
     }
 
     pub fn global(cx: &App) -> Entity<Self> {
