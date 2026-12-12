@@ -10,6 +10,22 @@ const THINKPAD: &str = "thinkpad";
 const WATCHDOG_SECS: u32 = 6;
 const PWM_MAX: u16 = 255;
 
+pub fn is_thinkpad(root: &Path) -> bool {
+    let dmi = root.join("devices").join("virtual").join("dmi").join("id");
+    let vendor = read_trimmed(&dmi.join("sys_vendor")).unwrap_or_default();
+    if !mentions(&vendor, "lenovo") {
+        return false;
+    }
+    ["product_family", "product_version", "product_name"]
+        .iter()
+        .filter_map(|name| read_trimmed(&dmi.join(name)).ok())
+        .any(|value| mentions(&value, "thinkpad"))
+}
+
+fn mentions(value: &str, needle: &str) -> bool {
+    value.to_ascii_lowercase().contains(needle)
+}
+
 pub struct LinuxBackend {
     fan_dir: PathBuf,
     sensor_dirs: Vec<PathBuf>,
@@ -235,6 +251,28 @@ mod tests {
         tree.write(&format!("{cpu}/temp2_input"), "48000\n");
         tree.write(&format!("{cpu}/temp2_label"), "Core 0\n");
         tree
+    }
+
+    fn dmi_tree(vendor: &str, family: &str) -> Tree {
+        let tree = Tree::new();
+        tree.write("devices/virtual/dmi/id/sys_vendor", vendor);
+        tree.write("devices/virtual/dmi/id/product_family", family);
+        tree
+    }
+
+    #[test]
+    fn detects_thinkpad_from_dmi() {
+        assert!(is_thinkpad(
+            dmi_tree("LENOVO", "ThinkPad T14 Gen 2i").path()
+        ));
+        assert!(is_thinkpad(dmi_tree("LENOVO", "Thinkpad X230").path()));
+    }
+
+    #[test]
+    fn rejects_non_thinkpad_dmi() {
+        assert!(!is_thinkpad(dmi_tree("LENOVO", "Legion 5 15ARH05").path()));
+        assert!(!is_thinkpad(dmi_tree("Dell Inc.", "ThinkPad T14").path()));
+        assert!(!is_thinkpad(Tree::new().path()));
     }
 
     fn level(value: u8) -> FanLevel {

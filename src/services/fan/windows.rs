@@ -239,6 +239,10 @@ pub struct WindowsBackend<P: PortIo> {
     fan_invalid: AtomicBool,
 }
 
+pub fn is_thinkpad() -> bool {
+    pawnio::is_thinkpad()
+}
+
 impl<P: PortIo> WindowsBackend<P> {
     pub fn new(io: P) -> Self {
         Self {

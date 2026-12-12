@@ -374,7 +374,7 @@ impl Drop for BiosOverride {
     }
 }
 
-fn is_thinkpad() -> bool {
+pub fn is_thinkpad() -> bool {
     let Some(key) = open_bios_key(KEY_READ) else {
         return false;
     };

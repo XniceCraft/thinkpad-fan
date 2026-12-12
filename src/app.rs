@@ -1,28 +1,153 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::{
     FluentBuilder, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled,
 };
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Entity, MouseButton, ScrollHandle, SharedString,
-    TaskExt, TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, MouseButton, ScrollHandle,
+    SharedString, Task, TaskExt, TitlebarOptions, Window, WindowBounds, WindowControlArea,
+    WindowOptions, div,
 };
 
 use crate::components::ui::icon_button::AppIconButton;
 use crate::config::{self, Settings};
+use crate::logic::smart_curve::SmartCurve;
 use crate::pages::home::HomePage;
+use crate::providers::fan::FanProvider;
 use crate::theme::apply;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
 use crate::types::Layout;
 
-pub fn open(cx: &mut App) {
+fn open_view<V: Render + 'static>(
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<V>)>> {
     gpui_kit::open_window(window_options(cx), cx, |window, cx| {
-        cx.new(|cx| AppRoot::new(window, cx))
+        cx.new(|cx| build(window, cx))
     })
-    .detach_and_log_err(cx);
+}
+
+fn build_window(cx: &mut App) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<AppRoot>)>> {
+    open_view(cx, AppRoot::new)
+}
+
+fn build_prompt_window(
+    cx: &mut App,
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<PromptRoot>)>> {
+    open_view(cx, |_, _| PromptRoot)
+}
+
+pub fn launch(cx: &mut App, smart: SmartCurve, invalid_config: bool) {
+    #[cfg(windows)]
+    let available = FanProvider::init(cx, smart);
+    #[cfg(not(windows))]
+    FanProvider::init(cx, smart);
+    #[cfg(windows)]
+    if !available {
+        crate::elevate::show_pawnio_warning();
+    }
+    if invalid_config {
+        open_invalid_config(cx);
+    } else {
+        show_main(cx);
+    }
+}
+
+fn show_main(cx: &mut App) {
+    #[cfg(any(windows, target_os = "linux"))]
+    if !crate::tray::init(cx) {
+        open(cx);
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    open(cx);
+}
+
+pub fn open_thinkpad_warning(cx: &mut App, smart: SmartCurve, invalid_config: bool) {
+    let opened = build_prompt_window(cx);
+    cx.spawn(async move |cx| {
+        let handle = match opened.await {
+            Ok((handle, _view)) => handle,
+            Err(error) => {
+                thinkpad_fan::debug_log!("window: thinkpad warning failed: {error:?}");
+                return;
+            }
+        };
+        if let Err(error) = handle.update(cx, |_root, window, cx| {
+            window.open_alert_dialog(cx, move |alert, _, _| {
+                alert
+                    .title("Unsupported hardware")
+                    .description(
+                        "Thinkpad Fan is intended for Lenovo ThinkPad laptops. Running it on other hardware can write to an unsupported embedded controller and may damage the device. Continue only if you understand the risk.",
+                    )
+                    .confirm()
+                    .ok_text("Continue")
+                    .cancel_text("Exit")
+                    .show_cancel(true)
+                    .centered()
+                    .on_ok(move |_, window, cx| {
+                        launch(cx, smart, invalid_config);
+                        window.remove_window();
+                        false
+                    })
+                    .on_cancel(|_, _, cx| {
+                        cx.quit();
+                        true
+                    })
+            });
+        }) {
+            thinkpad_fan::debug_log!("window: thinkpad warning failed: {error:?}");
+        }
+    })
+    .detach();
+}
+
+pub fn open(cx: &mut App) {
+    build_window(cx).detach_and_log_err(cx);
+}
+
+pub fn open_invalid_config(cx: &mut App) {
+    let opened = build_window(cx);
+    cx.spawn(async move |cx| {
+        let handle = match opened.await {
+            Ok((handle, _view)) => handle,
+            Err(error) => {
+                thinkpad_fan::debug_log!("window: invalid config prompt failed: {error:?}");
+                return;
+            }
+        };
+        if let Err(error) = handle.update(cx, |_root, window, cx| {
+            window.open_alert_dialog(cx, |alert, _, _| {
+                alert
+                    .title("Invalid config")
+                    .description(
+                        "The config file contains invalid values. Reset config replaces it with defaults (theme, layout, smart levels). Exit leaves it unchanged.",
+                    )
+                    .confirm()
+                    .ok_text("Reset config")
+                    .cancel_text("Exit")
+                    .centered()
+                    .on_ok(|_, _, cx| {
+                        if let Err(error) = config::reset() {
+                            thinkpad_fan::debug_log!("config: reset failed: {error}");
+                        }
+                        #[cfg(any(windows, target_os = "linux"))]
+                        let _ = crate::tray::init(cx);
+                        true
+                    })
+                    .on_cancel(|_, _, cx| {
+                        FanProvider::global(cx).update(cx, |fan, _| fan.shutdown());
+                        cx.quit();
+                        true
+                    })
+            });
+        }) {
+            thinkpad_fan::debug_log!("window: invalid config prompt failed: {error:?}");
+        }
+    })
+    .detach();
 }
 
 pub fn open_or_focus(cx: &mut App) {
@@ -62,6 +187,15 @@ pub fn window_options(cx: &App) -> WindowOptions {
             traffic_light_position: None,
         }),
         ..WindowOptions::default()
+    }
+}
+
+struct PromptRoot;
+
+impl Render for PromptRoot {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let c = *cx.global::<AppTokens>();
+        div().size_full().bg(c.page)
     }
 }
 

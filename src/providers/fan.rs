@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
 
 use crate::logic::failsafe::{Failsafe, Guard};
-use crate::logic::smart_curve;
+use crate::logic::smart_curve::{SmartCurve, Target};
 use crate::services::fan::{
     Capabilities, FanBackend, FanControl, FanError, UnavailableBackend, install, probe,
 };
@@ -53,7 +53,8 @@ pub struct FanProvider {
     capabilities: Capabilities,
     snapshot: Snapshot,
     mode: Mode,
-    smart_level: FanLevel,
+    smart_curve: SmartCurve,
+    smart_target: Target,
     manual_level: FanLevel,
     session_max: Celsius,
     failures: u8,
@@ -65,13 +66,13 @@ pub struct FanProvider {
 }
 
 impl FanProvider {
-    pub fn init(cx: &mut App) -> bool {
+    pub fn init(cx: &mut App, smart_curve: SmartCurve) -> bool {
         let (backend, available): (Arc<dyn FanBackend>, bool) = match probe() {
             Ok(backend) => (Arc::from(backend), true),
             Err(_) => (Arc::new(UnavailableBackend), false),
         };
         install(backend.clone());
-        let entity = cx.new(|cx| FanProvider::new(backend, cx));
+        let entity = cx.new(|cx| FanProvider::new(backend, smart_curve, cx));
         cx.set_global(GlobalFan(entity));
         available
     }
@@ -80,21 +81,21 @@ impl FanProvider {
         cx.global::<GlobalFan>().0.clone()
     }
 
-    fn new(backend: Arc<dyn FanBackend>, cx: &mut Context<Self>) -> Self {
+    fn new(backend: Arc<dyn FanBackend>, smart_curve: SmartCurve, cx: &mut Context<Self>) -> Self {
         let poll = start_polling(backend.clone(), cx);
-        let mut this = Self::base(backend, Some(poll));
+        let mut this = Self::base(backend, smart_curve, Some(poll));
         this.read_once();
         this
     }
 
     #[cfg(test)]
     fn detached(backend: Arc<dyn FanBackend>) -> Self {
-        let mut this = Self::base(backend, None);
+        let mut this = Self::base(backend, SmartCurve::default(), None);
         this.read_once();
         this
     }
 
-    fn base(backend: Arc<dyn FanBackend>, poll: Option<Task<()>>) -> Self {
+    fn base(backend: Arc<dyn FanBackend>, smart_curve: SmartCurve, poll: Option<Task<()>>) -> Self {
         let capabilities = backend
             .capabilities()
             .unwrap_or_else(|_| Capabilities::unavailable());
@@ -106,7 +107,8 @@ impl FanProvider {
                 fan: Rpm::default(),
             },
             mode: Mode::Smart,
-            smart_level: FanLevel::new(4).unwrap_or_default(),
+            smart_curve,
+            smart_target: Target::Level(FanLevel::new(4).unwrap_or_default()),
             manual_level: FanLevel::new(4).unwrap_or_default(),
             session_max: Celsius::new(0),
             failures: 0,
@@ -131,7 +133,7 @@ impl FanProvider {
     }
 
     pub fn smart_level(&self) -> FanLevel {
-        self.smart_level
+        self.smart_target.level()
     }
 
     pub fn manual_level(&self) -> FanLevel {
@@ -154,8 +156,8 @@ impl FanProvider {
     pub fn current_level(&self) -> FanLevel {
         match self.mode {
             Mode::Manual => self.manual_level,
-            Mode::Max => FanLevel::new(FanLevel::MAX).unwrap_or_default(),
-            Mode::Bios | Mode::Smart => self.smart_level,
+            Mode::Max => FanLevel::max(),
+            Mode::Bios | Mode::Smart => self.smart_target.level(),
         }
     }
 
@@ -266,7 +268,10 @@ impl FanProvider {
             Mode::Bios => FanControl::Auto,
             Mode::Max => FanControl::FullSpeed,
             Mode::Manual => FanControl::Manual(self.manual_level),
-            Mode::Smart => FanControl::Manual(self.smart_level),
+            Mode::Smart => match self.smart_target {
+                Target::Level(level) => FanControl::Manual(level),
+                Target::FullSpeed => FanControl::FullSpeed,
+            },
         }
     }
 
@@ -363,16 +368,13 @@ impl FanProvider {
         let Some(temperature) = self.hottest() else {
             return;
         };
-        let level = smart_curve::level_for(temperature, self.smart_level);
-        if level == self.smart_level {
+        let target = self.smart_curve.target_for(temperature, self.smart_target);
+        if target == self.smart_target {
             return;
         }
-        if self.write_level(level).is_ok() {
-            self.smart_level = level;
-            self.push_log(
-                LogSource::Fan,
-                format!("{} / Switch: {} °C", level.hex(), temperature.value()),
-            );
+        if self.write_target(target).is_ok() {
+            self.smart_target = target;
+            self.push_log(LogSource::Fan, target_log(target, temperature));
         } else {
             self.push_log(LogSource::Fan, "Smart write failed".to_owned());
         }
@@ -382,15 +384,22 @@ impl FanProvider {
         match mode {
             Mode::Bios => self.backend.set_auto(),
             Mode::Smart => {
-                let level = self.hottest().map_or(self.smart_level, |temperature| {
-                    smart_curve::level_for(temperature, self.smart_level)
+                let target = self.hottest().map_or(self.smart_target, |temperature| {
+                    self.smart_curve.target_for(temperature, self.smart_target)
                 });
-                self.write_level(level)?;
-                self.smart_level = level;
+                self.write_target(target)?;
+                self.smart_target = target;
                 Ok(())
             }
             Mode::Max => self.backend.set_full_speed(),
             Mode::Manual => self.write_level(self.manual_level),
+        }
+    }
+
+    fn write_target(&self, target: Target) -> Result<(), FanError> {
+        match target {
+            Target::Level(level) => self.write_level(level),
+            Target::FullSpeed => self.backend.set_full_speed(),
         }
     }
 
@@ -411,6 +420,15 @@ impl FanProvider {
             message: message.into(),
         });
         self.log.truncate(LOG_CAPACITY);
+    }
+}
+
+fn target_log(target: Target, temperature: Celsius) -> String {
+    match target {
+        Target::Level(level) => {
+            format!("{} / Switch: {} °C", level.hex(), temperature.value())
+        }
+        Target::FullSpeed => format!("Max / Switch: {} °C", temperature.value()),
     }
 }
 
@@ -599,6 +617,45 @@ mod tests {
 
         fan.apply_read(Ok(snapshot(84)));
         assert_eq!(fan.session_max().value(), 84);
+    }
+
+    #[test]
+    fn smart_uses_configured_curve() {
+        let backend = Arc::new(FakeBackend::default());
+        let curve = SmartCurve::new([40, 50, 60, 70, 80, 85, 90], Some(95))
+            .unwrap_or_else(|| panic!("invalid test curve"));
+        let mut fan = FanProvider::base(backend.clone(), curve, None);
+
+        fan.apply_read(Ok(snapshot(86)));
+
+        assert_eq!(backend.last_call(), Some(Call::Level(6)));
+        assert_eq!(fan.smart_level().value(), 6);
+    }
+
+    #[test]
+    fn smart_switches_to_full_speed_at_max_threshold() {
+        let backend = Arc::new(FakeBackend::default());
+        let curve = SmartCurve::new([40, 50, 60, 65, 70, 75, 78], Some(80))
+            .unwrap_or_else(|| panic!("invalid test curve"));
+        let mut fan = FanProvider::base(backend.clone(), curve, None);
+
+        fan.apply_read(Ok(snapshot(82)));
+
+        assert_eq!(backend.last_call(), Some(Call::FullSpeed));
+        assert_eq!(fan.smart_level().value(), FanLevel::MAX);
+    }
+
+    #[test]
+    fn smart_caps_at_level_7_when_max_is_off() {
+        let backend = Arc::new(FakeBackend::default());
+        let curve = SmartCurve::new([40, 50, 60, 65, 70, 75, 78], None)
+            .unwrap_or_else(|| panic!("invalid test curve"));
+        let mut fan = FanProvider::base(backend.clone(), curve, None);
+
+        fan.apply_read(Ok(snapshot(82)));
+
+        assert_eq!(backend.last_call(), Some(Call::Level(7)));
+        assert_eq!(fan.smart_level().value(), FanLevel::MAX);
     }
 
     #[test]

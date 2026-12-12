@@ -119,6 +119,21 @@ pub fn probe() -> Result<Box<dyn FanBackend>, FanError> {
     Ok(Box::new(backend))
 }
 
+#[cfg(windows)]
+pub fn is_thinkpad() -> bool {
+    windows::is_thinkpad()
+}
+
+#[cfg(target_os = "linux")]
+pub fn is_thinkpad() -> bool {
+    linux::is_thinkpad(std::path::Path::new("/sys"))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn is_thinkpad() -> bool {
+    false
+}
+
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn probe() -> Result<Box<dyn FanBackend>, FanError> {
     Err(FanError::Unavailable)

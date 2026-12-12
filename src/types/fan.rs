@@ -46,6 +46,10 @@ impl FanLevel {
         self.0
     }
 
+    pub const fn max() -> Self {
+        Self(Self::MAX)
+    }
+
     pub fn hex(self) -> SharedString {
         format!("0x{:02x}", self.0).into()
     }

@@ -143,11 +143,11 @@ fn icon_for(temp: Option<Celsius>, size: u16) -> Result<Icon, tray_icon::BadIcon
 
 fn colors(value: i16) -> ([u8; 3], [u8; 3]) {
     match value {
-        ..=49 => ([31, 111, 235], [255, 255, 255]),
-        50..=64 => ([22, 163, 74], [255, 255, 255]),
-        65..=74 => ([234, 179, 8], [24, 24, 27]),
-        75..=84 => ([234, 88, 12], [255, 255, 255]),
-        _ => ([220, 38, 38], [255, 255, 255]),
+        ..=59 => ([74, 222, 128], [24, 24, 27]),
+        60..=69 => ([163, 230, 53], [24, 24, 27]),
+        70..=79 => ([250, 204, 21], [24, 24, 27]),
+        80..=89 => ([251, 146, 60], [24, 24, 27]),
+        _ => ([248, 113, 113], [24, 24, 27]),
     }
 }
 
@@ -319,12 +319,20 @@ mod tests {
 
     #[test]
     fn color_bands_change_with_temperature() {
-        let bands = [40, 55, 70, 80, 90].map(|value| colors(value).0);
-        for pair in bands.windows(2) {
-            assert_ne!(pair[0], pair[1]);
-        }
+        assert_eq!(colors(40).0, [74, 222, 128]);
+        assert_eq!(colors(59).0, [74, 222, 128]);
+        assert_eq!(colors(60).0, [163, 230, 53]);
+        assert_eq!(colors(69).0, [163, 230, 53]);
+        assert_eq!(colors(70).0, [250, 204, 21]);
+        assert_eq!(colors(79).0, [250, 204, 21]);
+        assert_eq!(colors(80).0, [251, 146, 60]);
+        assert_eq!(colors(89).0, [251, 146, 60]);
+        assert_eq!(colors(90).0, [248, 113, 113]);
+        assert_eq!(colors(65).1, [24, 24, 27]);
         assert_eq!(colors(70).1, [24, 24, 27]);
-        assert_eq!(colors(40).1, [255, 255, 255]);
+        assert_eq!(colors(40).1, [24, 24, 27]);
+        assert_eq!(colors(85).1, [24, 24, 27]);
+        assert_eq!(colors(95).1, [24, 24, 27]);
     }
 
     #[test]
