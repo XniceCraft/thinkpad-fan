@@ -96,8 +96,18 @@ impl FanBackend for UnavailableBackend {
 
 #[cfg(target_os = "linux")]
 pub fn probe() -> Result<Box<dyn FanBackend>, FanError> {
-    let backend = linux::LinuxBackend::new("/sys")?;
-    Ok(Box::new(backend))
+    match linux::remote::RemoteBackend::connect() {
+        Ok(backend) => {
+            backend.capabilities()?;
+            Ok(Box::new(backend))
+        }
+        Err(_) => Ok(Box::new(linux::LinuxBackend::new("/sys")?)),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn serve() -> Result<(), FanError> {
+    linux::serve()
 }
 
 #[cfg(windows)]

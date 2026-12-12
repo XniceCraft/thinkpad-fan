@@ -6,9 +6,25 @@ use crate::types::fan::{Celsius, FanLevel, Rpm, Sensor, Snapshot};
 
 use super::{Capabilities, FanBackend, FanControl, FanError};
 
+#[cfg(target_os = "linux")]
+mod daemon;
+mod protocol;
+#[cfg(target_os = "linux")]
+pub(super) mod remote;
+
 const THINKPAD: &str = "thinkpad";
 const WATCHDOG_SECS: u32 = 6;
 const PWM_MAX: u16 = 255;
+
+#[cfg(target_os = "linux")]
+pub fn serve() -> Result<(), FanError> {
+    daemon::serve()
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn socket_path() -> PathBuf {
+    PathBuf::from("/run/thinkpad-fan/service.sock")
+}
 
 pub fn is_thinkpad(root: &Path) -> bool {
     let dmi = root.join("devices").join("virtual").join("dmi").join("id");

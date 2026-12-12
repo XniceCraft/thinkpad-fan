@@ -1,0 +1,15 @@
+[Unit]
+Description=ThinkPad fan hardware helper
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+Group=thinkpad-fan
+ExecStart=/usr/lib/thinkpad-fan/thinkpad-fan-service
+RuntimeDirectory=thinkpad-fan
+RuntimeDirectoryMode=0750
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

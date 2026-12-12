@@ -3,6 +3,10 @@ name = "thinkpad-fan"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "thinkpad-fan-service"
+path = "src/service.rs"
+
 [dependencies]
 gpui-kit = "0.13.0"
 thiserror = "2"
