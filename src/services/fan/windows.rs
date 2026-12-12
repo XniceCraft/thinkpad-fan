@@ -283,13 +283,13 @@ impl<P: PortIo> WindowsBackend<P> {
         Ok((raw <= MAX_RPM).then_some(raw))
     }
 
-    fn read_fan(&self) -> Result<Rpm, FanError> {
+    fn read_fan(&self) -> Result<(Rpm, bool), FanError> {
         self.select_first_fan()?;
         for attempt in 0..FAN_READ_ATTEMPTS {
             if let Some(raw) = self.sample_fan(attempt % 2 == 0)? {
                 self.last_fan.store(raw, Ordering::Relaxed);
                 self.fan_invalid.store(false, Ordering::Relaxed);
-                return Ok(Rpm::new(raw));
+                return Ok((Rpm::new(raw), true));
             }
             if attempt + 1 < FAN_READ_ATTEMPTS {
                 std::thread::sleep(FAN_RETRY_DELAY);
@@ -298,13 +298,17 @@ impl<P: PortIo> WindowsBackend<P> {
         if !self.fan_invalid.swap(true, Ordering::Relaxed) {
             crate::debug_log!("ec: fan speed not valid, keeping last value");
         }
-        Ok(Rpm::new(self.last_fan.load(Ordering::Relaxed)))
+        Ok((Rpm::new(self.last_fan.load(Ordering::Relaxed)), false))
     }
 
     fn read_sensors(&self) -> Result<Vec<Sensor>, FanError> {
         let mut sensors = Vec::with_capacity(SENSOR_REGISTERS.len());
         for (position, (address, name)) in SENSOR_REGISTERS.iter().enumerate() {
-            let raw = self.ec.read(*address)?;
+            let raw = match self.ec.read(*address) {
+                Ok(raw) => raw,
+                Err(error) if *address == CPU_TEMP => return Err(error),
+                Err(_) => continue,
+            };
             if raw == 0 || raw >= INVALID_TEMP {
                 continue;
             }
@@ -330,9 +334,12 @@ impl<P: PortIo> FanBackend for WindowsBackend<P> {
     }
 
     fn read(&self) -> Result<Snapshot, FanError> {
+        let sensors = self.read_sensors()?;
+        let (fan, fan_valid) = self.read_fan()?;
         Ok(Snapshot {
-            sensors: self.read_sensors()?,
-            fan: self.read_fan()?,
+            sensors,
+            fan,
+            fan_valid,
         })
     }
 
@@ -374,6 +381,7 @@ mod tests {
 
     struct EcState {
         registers: [u8; 256],
+        broken: [bool; 256],
         stage: Stage,
         address: u8,
         output: u8,
@@ -394,6 +402,7 @@ mod tests {
             Self {
                 state: Arc::new(Mutex::new(EcState {
                     registers: [0; 256],
+                    broken: [false; 256],
                     stage: Stage::Idle,
                     address: 0,
                     output: 0,
@@ -443,6 +452,10 @@ mod tests {
 
         fn set(&self, address: u8, value: u8) {
             self.inner().registers[usize::from(address)] = value;
+        }
+
+        fn break_register(&self, address: u8) {
+            self.inner().broken[usize::from(address)] = true;
         }
 
         fn get(&self, address: u8) -> u8 {
@@ -495,6 +508,10 @@ mod tests {
             match state.stage {
                 Stage::ReadAddress => {
                     state.address = value;
+                    if state.broken[usize::from(value)] {
+                        state.stage = Stage::Idle;
+                        return Err(fake_failure());
+                    }
                     state.output = if value == FAN_SPEED + 1 {
                         state
                             .fan_high_script
@@ -539,9 +556,33 @@ mod tests {
 
         let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
         assert_eq!(snapshot.fan.value(), 0x1200);
+        assert!(snapshot.fan_valid);
         assert_eq!(snapshot.sensors.len(), 1);
         assert_eq!(snapshot.sensors[0].name.as_ref(), "cpu");
         assert_eq!(snapshot.sensors[0].temperature.value(), 55);
+    }
+
+    #[test]
+    fn failing_sensor_register_returns_partial_snapshot() {
+        let ec = FakeEc::new();
+        ec.set(CPU_TEMP, 55);
+        ec.set(0x79, 48);
+        ec.break_register(0x79);
+
+        let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.sensors.len(), 1);
+        assert_eq!(snapshot.sensors[0].name.as_ref(), "cpu");
+        assert!(snapshot.fan_valid);
+    }
+
+    #[test]
+    fn cpu_sensor_failure_aborts_snapshot() {
+        let ec = FakeEc::new();
+        ec.set(FAN_SPEED, 0x34);
+        ec.set(FAN_SPEED + 1, 0x12);
+        ec.break_register(CPU_TEMP);
+
+        assert!(matches!(backend(&ec).read(), Err(FanError::Io(_))));
     }
 
     #[test]
@@ -564,7 +605,9 @@ mod tests {
         assert_eq!(backend.read().map(|s| s.fan.value()).ok(), Some(0x1234));
 
         ec.script_fan_high(&[0xFF; 12]);
-        assert_eq!(backend.read().map(|s| s.fan.value()).ok(), Some(0x1234));
+        let snapshot = backend.read().unwrap_or_else(|_| panic!("snapshot"));
+        assert_eq!(snapshot.fan.value(), 0x1234);
+        assert!(!snapshot.fan_valid);
     }
 
     #[test]
@@ -628,6 +671,7 @@ mod tests {
 
         let snapshot = backend(&ec).read().unwrap_or_else(|_| panic!("snapshot"));
         assert_eq!(snapshot.fan.value(), 0);
+        assert!(!snapshot.fan_valid);
         assert_eq!(snapshot.sensors.len(), 1);
     }
 

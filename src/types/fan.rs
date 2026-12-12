@@ -117,21 +117,35 @@ impl LogSource {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
     pub time: SharedString,
     pub source: LogSource,
     pub message: SharedString,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sensor {
     pub index: u8,
     pub name: SharedString,
     pub temperature: Celsius,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Snapshot {
     pub sensors: Vec<Sensor>,
     pub fan: Rpm,
+    pub fan_valid: bool,
+}
+
+impl Snapshot {
+    pub fn new(sensors: Vec<Sensor>, fan: Rpm) -> Self {
+        Self {
+            sensors,
+            fan,
+            fan_valid: true,
+        }
+    }
 }
 
 #[cfg(test)]

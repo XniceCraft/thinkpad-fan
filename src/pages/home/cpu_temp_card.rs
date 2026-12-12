@@ -17,6 +17,7 @@ impl HomePage {
         let temperature = fan.hottest().map_or(0, Celsius::value);
         let max = fan.session_max().value();
         let rpm = fan.snapshot().fan;
+        let rpm_valid = fan.snapshot().fan_valid;
         AppCard::new()
             .padding(space::none())
             .gap(space::none())
@@ -32,7 +33,7 @@ impl HomePage {
                     .border_t_1()
                     .border_color(c.divider)
                     .items_stretch()
-                    .child(stat_field("Speed", speed_value(rpm, c), c))
+                    .child(stat_field("Speed", speed_value(rpm, rpm_valid, c), c))
                     .child(divider(c))
                     .child(stat_field("Level", level_value(level, mode, c), c))
                     .child(divider(c))
@@ -133,7 +134,7 @@ fn field_label(text: &'static str, c: AppTokens) -> impl IntoElement {
         .child(text)
 }
 
-fn speed_value(rpm: Rpm, c: AppTokens) -> impl IntoElement {
+fn speed_value(rpm: Rpm, valid: bool, c: AppTokens) -> impl IntoElement {
     let idle = rpm.value() == 0;
     let value: SharedString = if idle {
         "N/A".into()
@@ -147,7 +148,7 @@ fn speed_value(rpm: Rpm, c: AppTokens) -> impl IntoElement {
             div()
                 .text_size(font_size::lg())
                 .font_weight(font_weight::semibold())
-                .text_color(if idle {
+                .text_color(if idle || !valid {
                     c.muted_foreground
                 } else {
                     c.foreground
@@ -159,7 +160,7 @@ fn speed_value(rpm: Rpm, c: AppTokens) -> impl IntoElement {
                 div()
                     .text_size(font_size::xs())
                     .text_color(c.muted_foreground)
-                    .child("RPM"),
+                    .child(if valid { "RPM" } else { "STALE" }),
             )
         })
 }

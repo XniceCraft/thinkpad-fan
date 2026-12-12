@@ -172,36 +172,156 @@ fn resolved(content: &str) -> (Settings, bool, bool) {
 }
 
 fn resolved_curve(content: &str, invalid: &mut bool, complete: &mut bool) -> SmartCurve {
-    let mut thresholds = SmartCurve::default().thresholds();
-    for (index, slot) in thresholds.iter_mut().enumerate() {
+    let explicit = explicit_thresholds(content, invalid, complete);
+    let max = explicit_max(content, invalid, complete);
+    let last_explicit = explicit.iter().flatten().next_back().copied();
+    let explicit_max = match max {
+        MaxSetting::Value(value) => Some(value),
+        MaxSetting::Missing | MaxSetting::Off => None,
+    };
+    if has_order_violation(&explicit)
+        || explicit_max.is_some_and(|max| last_explicit.is_some_and(|last| max <= last))
+    {
+        *invalid = true;
+    }
+    let thresholds = fill_thresholds(&explicit, explicit_max);
+    let resolved_max = match max {
+        MaxSetting::Value(max) => Some(max),
+        MaxSetting::Off => None,
+        MaxSetting::Missing => {
+            let default = SmartCurve::default()
+                .max_threshold()
+                .unwrap_or_else(|| thresholds[6].saturating_add(1));
+            Some(default.max(thresholds[6].saturating_add(1)))
+        }
+    };
+    SmartCurve::new(thresholds, resolved_max).unwrap_or_default()
+}
+
+fn explicit_thresholds(content: &str, invalid: &mut bool, complete: &mut bool) -> [Option<i16>; 7] {
+    let mut values = [None; 7];
+    for (index, slot) in values.iter_mut().enumerate() {
         let key = format!("{LEVEL_KEY_PREFIX}{}", index + 1);
         match value_of(content, &key) {
             Some(value) => match value.parse() {
-                Ok(threshold) => *slot = threshold,
+                Ok(threshold) => *slot = Some(threshold),
                 Err(_) => *invalid = true,
             },
             None => *complete = false,
         }
     }
-    let max = match value_of(content, LEVEL_MAX_KEY) {
-        Some(value) if value.eq_ignore_ascii_case("off") => None,
+    values
+}
+
+enum MaxSetting {
+    Missing,
+    Off,
+    Value(i16),
+}
+
+fn explicit_max(content: &str, invalid: &mut bool, complete: &mut bool) -> MaxSetting {
+    match value_of(content, LEVEL_MAX_KEY) {
+        Some(value) if value.eq_ignore_ascii_case("off") => MaxSetting::Off,
         Some(value) => {
             if let Ok(threshold) = value.parse::<i16>() {
-                Some(threshold)
+                MaxSetting::Value(threshold)
             } else {
                 *invalid = true;
-                None
+                MaxSetting::Missing
             }
         }
         None => {
             *complete = false;
-            SmartCurve::default().max_threshold()
+            MaxSetting::Missing
         }
-    };
-    SmartCurve::new(thresholds, max).unwrap_or_else(|| {
-        *invalid = true;
-        SmartCurve::default()
+    }
+}
+
+fn has_order_violation(explicit: &[Option<i16>; 7]) -> bool {
+    let mut previous = None;
+    for value in explicit.iter().flatten() {
+        if previous.is_some_and(|previous| *value <= previous) {
+            return true;
+        }
+        previous = Some(*value);
+    }
+    false
+}
+
+fn fill_thresholds(explicit: &[Option<i16>; 7], max: Option<i16>) -> [i16; 7] {
+    if explicit.iter().all(Option::is_none) {
+        let defaults = SmartCurve::default().thresholds();
+        return match max {
+            Some(max) if max <= defaults[6] => fallback_thresholds(Some(max)),
+            _ => defaults,
+        };
+    }
+    let mut anchors: Vec<(usize, i16)> = explicit
+        .iter()
+        .enumerate()
+        .filter_map(|(index, value)| value.map(|value| (index, value)))
+        .collect();
+    if let Some(max) = max {
+        anchors.push((7, max));
+    }
+    if anchors.is_empty() {
+        return SmartCurve::default().thresholds();
+    }
+    if !anchors_fit(&anchors) {
+        return fallback_thresholds(max);
+    }
+
+    let mut thresholds = [0; 7];
+    let (first_index, first_value) = anchors[0];
+    for (index, slot) in thresholds.iter_mut().enumerate().take(first_index) {
+        let distance = i16::try_from(first_index - index).unwrap_or(i16::MAX);
+        *slot = first_value.saturating_sub(distance);
+    }
+    for pair in anchors.windows(2) {
+        let (start_index, start_value) = pair[0];
+        let (end_index, end_value) = pair[1];
+        thresholds[start_index] = start_value;
+        let span = i64::from(end_value) - i64::from(start_value);
+        let gap = i64::try_from(end_index - start_index).unwrap_or(i64::MAX);
+        for (index, slot) in thresholds
+            .iter_mut()
+            .enumerate()
+            .take(end_index)
+            .skip(start_index + 1)
+        {
+            let offset = i64::try_from(index - start_index).unwrap_or(i64::MAX);
+            let value = i64::from(start_value) + span * offset / gap;
+            *slot = i16::try_from(value).unwrap_or(start_value);
+        }
+    }
+    let (last_index, last_value) = anchors[anchors.len() - 1];
+    if last_index < 7 {
+        thresholds[last_index] = last_value;
+    }
+    for (index, slot) in thresholds.iter_mut().enumerate().skip(last_index + 1) {
+        let distance = i16::try_from(index - last_index).unwrap_or(i16::MAX);
+        *slot = last_value.saturating_add(distance);
+    }
+    thresholds
+}
+
+fn anchors_fit(anchors: &[(usize, i16)]) -> bool {
+    anchors.windows(2).all(|pair| {
+        let gap = i64::try_from(pair[1].0 - pair[0].0).unwrap_or(i64::MAX);
+        i64::from(pair[1].1) - i64::from(pair[0].1) >= gap
     })
+}
+
+fn fallback_thresholds(max: Option<i16>) -> [i16; 7] {
+    let Some(max) = max else {
+        return SmartCurve::default().thresholds();
+    };
+    let mut thresholds = [max; 7];
+    for (index, slot) in thresholds.iter_mut().enumerate() {
+        let distance = i16::try_from(7 - index).unwrap_or(i16::MAX);
+        *slot = max.saturating_sub(distance);
+    }
+    thresholds
 }
 
 fn value_of<'a>(content: &'a str, key: &str) -> Option<&'a str> {
@@ -360,6 +480,58 @@ mod tests {
             "theme=dark\nui=compact\nlevel-1=45\nlevel-2=50\nlevel-3=55\nlevel-4=60\nlevel-5=68\nlevel-6=75\nlevel-7=83\n"
         )
         .2);
+    }
+
+    #[test]
+    fn missing_max_with_custom_last_level_is_incomplete_not_invalid() {
+        let content =
+            "level-1=45\nlevel-2=50\nlevel-3=55\nlevel-4=60\nlevel-5=68\nlevel-6=75\nlevel-7=95\n";
+        let (settings, invalid, complete) = resolved(content);
+
+        assert!(!invalid);
+        assert!(!complete);
+        assert_eq!(settings.smart.thresholds(), [45, 50, 55, 60, 68, 75, 95]);
+        assert_eq!(settings.smart.max_threshold(), Some(96));
+    }
+
+    #[test]
+    fn only_last_level_gains_compatible_defaults() {
+        let (settings, invalid, complete) = resolved("level-7=40\n");
+
+        assert!(!invalid);
+        assert!(!complete);
+        assert_eq!(settings.smart.thresholds(), [34, 35, 36, 37, 38, 39, 40]);
+        assert_eq!(settings.smart.max_threshold(), Some(90));
+    }
+
+    #[test]
+    fn only_max_keeps_default_levels() {
+        let (settings, invalid, complete) = resolved("level-max=95\n");
+
+        assert!(!invalid);
+        assert!(!complete);
+        assert_eq!(settings.smart.thresholds(), [45, 50, 55, 60, 68, 75, 83]);
+        assert_eq!(settings.smart.max_threshold(), Some(95));
+    }
+
+    #[test]
+    fn missing_middle_level_with_explicit_neighbors_is_incomplete() {
+        let (settings, invalid, complete) = resolved("level-1=40\nlevel-7=60\n");
+
+        assert!(!invalid);
+        assert!(!complete);
+        assert_eq!(settings.smart.thresholds(), [40, 43, 46, 50, 53, 56, 60]);
+        assert_eq!(settings.smart.max_threshold(), Some(90));
+    }
+
+    #[test]
+    fn missing_first_level_with_custom_second_is_incomplete() {
+        let (settings, invalid, complete) = resolved("level-2=40\n");
+
+        assert!(!invalid);
+        assert!(!complete);
+        assert_eq!(settings.smart.thresholds(), [39, 40, 41, 42, 43, 44, 45]);
+        assert_eq!(settings.smart.max_threshold(), Some(90));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::{IntoElement, ParentElement, Render, Styled};
 use gpui_kit::{Context, Entity, ScrollHandle, Subscription, Window};
 
@@ -21,9 +21,15 @@ pub struct HomePage {
 }
 
 impl HomePage {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let fan = FanProvider::global(cx);
-        let fan_subscription = cx.observe(&fan, |_, _, cx| cx.notify());
+        let fan_subscription = cx.observe_in(&fan, window, |_, fan, window, cx| {
+            let notices = fan.update(cx, |fan, _| fan.take_notices());
+            for notice in notices {
+                window.push_notification(notice.message(), cx);
+            }
+            cx.notify();
+        });
         Self {
             layout: cx.global::<Settings>().layout,
             sensor_filter: SensorFilter::Active,

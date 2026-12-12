@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::types::fan::{Celsius, FanLevel, Rpm, Sensor, Snapshot};
 
-use super::{Capabilities, FanBackend, FanError};
+use super::{Capabilities, FanBackend, FanControl, FanError};
 
 const THINKPAD: &str = "thinkpad";
 const WATCHDOG_SECS: u32 = 6;
@@ -69,6 +69,16 @@ impl LinuxBackend {
         Ok(Rpm::new(read_u16(&self.fan_dir.join("fan1_input"))?))
     }
 
+    fn read_level(&self) -> Result<FanLevel, FanError> {
+        let pwm = read_u16(&self.fan_dir.join("pwm1"))?;
+        let level = u32::from(pwm) * u32::from(FanLevel::MAX) + u32::from(PWM_MAX) / 2;
+        let level = level / u32::from(PWM_MAX);
+        u8::try_from(level)
+            .ok()
+            .and_then(FanLevel::new)
+            .ok_or(FanError::Parse)
+    }
+
     fn read_sensors(&self) -> Result<Vec<Sensor>, FanError> {
         let mut sensors = Vec::new();
         let mut index = 0u8;
@@ -108,7 +118,7 @@ impl LinuxBackend {
 
 impl FanBackend for LinuxBackend {
     fn capabilities(&self) -> Result<Capabilities, FanError> {
-        let sensors = u8::try_from(self.read_sensors()?.len()).unwrap_or(u8::MAX);
+        let sensors = u8::try_from(self.sensor_dirs.len()).unwrap_or(u8::MAX);
         Ok(Capabilities {
             fans: 1,
             sensors,
@@ -119,10 +129,16 @@ impl FanBackend for LinuxBackend {
     }
 
     fn read(&self) -> Result<Snapshot, FanError> {
-        Ok(Snapshot {
-            sensors: self.read_sensors()?,
-            fan: self.read_fan()?,
-        })
+        Ok(Snapshot::new(self.read_sensors()?, self.read_fan()?))
+    }
+
+    fn control(&self) -> Result<Option<FanControl>, FanError> {
+        match read_trimmed(&self.fan_dir.join("pwm1_enable"))?.parse::<u8>() {
+            Ok(0) => Ok(Some(FanControl::FullSpeed)),
+            Ok(1) => Ok(Some(FanControl::Manual(self.read_level()?))),
+            Ok(2) => Ok(Some(FanControl::Auto)),
+            _ => Err(FanError::Parse),
+        }
     }
 
     fn set_auto(&self) -> Result<(), FanError> {
@@ -312,6 +328,36 @@ mod tests {
             tree.read(&format!("{fan}/fan_watchdog")),
             WATCHDOG_SECS.to_string()
         );
+    }
+
+    #[test]
+    fn control_decodes_pwm1_enable() {
+        let tree = fan_tree();
+        let backend = backend(&tree);
+        let fan = "class/hwmon/hwmon0";
+
+        tree.write(&format!("{fan}/pwm1_enable"), "2\n");
+        assert_eq!(backend.control().ok().flatten(), Some(FanControl::Auto));
+
+        tree.write(&format!("{fan}/pwm1_enable"), "0\n");
+        assert_eq!(
+            backend.control().ok().flatten(),
+            Some(FanControl::FullSpeed)
+        );
+
+        tree.write(&format!("{fan}/pwm1_enable"), "1\n");
+        tree.write(&format!("{fan}/pwm1"), &level_to_pwm(level(3)).to_string());
+        assert_eq!(
+            backend.control().ok().flatten(),
+            Some(FanControl::Manual(level(3)))
+        );
+    }
+
+    #[test]
+    fn control_rejects_unknown_pwm1_enable() {
+        let tree = fan_tree();
+        tree.write("class/hwmon/hwmon0/pwm1_enable", "7\n");
+        assert!(matches!(backend(&tree).control(), Err(FanError::Parse)));
     }
 
     #[test]

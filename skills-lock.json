@@ -28,6 +28,13 @@
       "source": "longbridge/gpui-kit",
       "sourceType": "github"
     },
+    "improve-codebase-architecture": {
+      "commit": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "computedHash": "5d69191136d3a0d622ff3a4a07dfa96ec286326380946b8a5e335d5cb6f6b8bc",
+      "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "rust-best-practices": {
       "commit": "02e1fc572a830921a7109d34b566289d05117389",
       "computedHash": "7e12e68aa50152eb7ba9ea1f88ca5380c846ea0175f8ab6788bb79b7faf12ca0",
