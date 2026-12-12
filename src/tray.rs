@@ -72,7 +72,7 @@ fn build(cx: &mut App) -> Result<(), TrayError> {
     menu.append_items(&[&open, &bios, &smart, &max, &manual, &separator, &exit])?;
 
     let tray = TrayIconBuilder::new()
-        .with_tooltip("TPFanControl")
+        .with_tooltip("Thinkpad Fan")
         .with_icon(icon()?)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)

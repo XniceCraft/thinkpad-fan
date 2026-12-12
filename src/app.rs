@@ -1,5 +1,7 @@
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable, Size, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::{
     FluentBuilder, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled,
@@ -9,7 +11,9 @@ use gpui_kit::{
     TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div,
 };
 
+use crate::components::ui::icon_button::AppIconButton;
 use crate::pages::home::HomePage;
+use crate::theme::apply;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
 use crate::types::Layout;
 
@@ -45,7 +49,7 @@ pub fn window_options() -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(size::window_bounds())),
         window_min_size: Some(size::window_min_size()),
         titlebar: Some(TitlebarOptions {
-            title: Some("TPFanControl".into()),
+            title: Some("Thinkpad Fan".into()),
             appears_transparent: true,
             traffic_light_position: None,
         }),
@@ -70,20 +74,12 @@ impl AppRoot {
         let c = *cx.global::<AppTokens>();
         let layout = self.home.read(cx).layout();
 
-        let mut brand = h_flex().items_center().gap(space::md()).child(
+        let brand = h_flex().items_center().gap(space::md()).child(
             div()
                 .text_size(font_size::lg())
                 .font_weight(font_weight::semibold())
-                .child("TPFanControl"),
+                .child("Thinkpad Fan"),
         );
-        if layout == Layout::Default {
-            brand = brand.child(
-                div()
-                    .text_size(font_size::xs())
-                    .text_color(c.muted_foreground)
-                    .child("v2.5.1"),
-            );
-        }
 
         h_flex()
             .h(size::title_bar())
@@ -116,6 +112,7 @@ impl AppRoot {
                     .gap(space::lg())
                     .pl(space::lg())
                     .child(self.layout_switch(layout, cx))
+                    .child(theme_toggle(cx))
                     .child(window_controls(c)),
             )
     }
@@ -203,6 +200,15 @@ impl Render for AppRoot {
                     ),
             )
     }
+}
+
+fn theme_toggle(cx: &App) -> impl IntoElement {
+    let icon = if cx.theme().is_dark() {
+        IconName::Sun
+    } else {
+        IconName::Moon
+    };
+    AppIconButton::new("theme-toggle", icon).on_click(Rc::new(|_, _, cx| apply::toggle(cx)))
 }
 
 fn window_controls(c: AppTokens) -> impl IntoElement {

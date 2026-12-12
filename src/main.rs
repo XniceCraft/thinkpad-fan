@@ -16,6 +16,7 @@ use gpui_kit::assets::AllAssets;
 
 use crate::providers::fan::FanProvider;
 use crate::theme::apply::apply;
+use crate::theme::config;
 
 fn main() {
     thinkpad_fan::debug::init();
@@ -31,7 +32,11 @@ fn main() {
     application.run(|cx| {
         gpui_kit::init(cx);
         FanProvider::init(cx);
-        apply(cx);
+        let mode = config::load().unwrap_or_else(|error| {
+            thinkpad_fan::debug_log!("theme: load config failed: {error}");
+            config::DEFAULT_MODE
+        });
+        apply(mode, cx);
 
         #[cfg(any(windows, target_os = "linux"))]
         if !tray::init(cx) {

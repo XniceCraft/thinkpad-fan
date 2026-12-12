@@ -1,11 +1,16 @@
 use gpui_kit::App;
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
 
+use crate::theme::config;
 use crate::theme::tokens::{self, AppTokens};
 
-pub fn apply(cx: &mut App) {
-    let colors = tokens::light();
-    Theme::change(ThemeMode::Light, None, cx);
+pub fn apply(mode: ThemeMode, cx: &mut App) {
+    let colors = match mode {
+        ThemeMode::Light => tokens::light(),
+        ThemeMode::Dark => tokens::dark(),
+    };
+    cx.set_global(AppTokens::new(&colors));
+    Theme::change(mode, None, cx);
     Theme::update(cx, |theme| {
         theme.radius = tokens::radius::md();
         theme.colors.background = colors.page;
@@ -45,5 +50,16 @@ pub fn apply(cx: &mut App) {
         theme.colors.scrollbar_thumb = colors.border;
         theme.colors.scrollbar_thumb_hover = colors.ring;
     });
-    cx.set_global(AppTokens::new(&colors));
+}
+
+pub fn toggle(cx: &mut App) {
+    let mode = if cx.theme().is_dark() {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    apply(mode, cx);
+    if let Err(error) = config::save(mode) {
+        thinkpad_fan::debug_log!("theme: save config failed: {error}");
+    }
 }

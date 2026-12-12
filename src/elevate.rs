@@ -16,8 +16,12 @@ type ShellExecuteW = unsafe extern "system" fn(
     i32,
 ) -> *mut c_void;
 type IsUserAnAdmin = unsafe extern "system" fn() -> i32;
+type MessageBoxW = unsafe extern "system" fn(*mut c_void, *const u16, *const u16, u32) -> i32;
 
 const SHELL: &str = "shell32.dll";
+const USER: &str = "user32.dll";
+const MB_OK: u32 = 0x0000_0000;
+const MB_ICONWARNING: u32 = 0x0000_0030;
 
 pub fn ensure_elevated() {
     if is_elevated() {
@@ -26,6 +30,8 @@ pub fn ensure_elevated() {
     if relaunch() {
         std::process::exit(0);
     }
+    show_warning();
+    std::process::exit(1);
 }
 
 fn is_elevated() -> bool {
@@ -61,6 +67,27 @@ fn relaunch() -> bool {
         )
     };
     result.addr() > 32
+}
+
+fn show_warning() {
+    let Ok(user) = (unsafe { Library::new(USER) }) else {
+        thinkpad_fan::debug_log!("elevate: user32.dll unavailable");
+        return;
+    };
+    let Ok(dialog) = (unsafe { user.get::<MessageBoxW>(b"MessageBoxW\0") }) else {
+        thinkpad_fan::debug_log!("elevate: MessageBoxW unavailable");
+        return;
+    };
+    let message = wide("Run this app as an administrator.");
+    let title = wide("Thinkpad Fan");
+    unsafe {
+        dialog(
+            null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONWARNING,
+        );
+    }
 }
 
 fn wide(value: &str) -> Vec<u16> {

@@ -7,6 +7,10 @@ mod palette {
         hsla(0.0, 0.0, 1.0, 1.0)
     }
 
+    pub fn zinc_50() -> Hsla {
+        hsla(0.0, 0.0, 0.98, 1.0)
+    }
+
     pub fn zinc_100() -> Hsla {
         hsla(240.0 / 360.0, 0.05, 0.96, 1.0)
     }
@@ -23,12 +27,24 @@ mod palette {
         hsla(240.0 / 360.0, 0.04, 0.46, 1.0)
     }
 
+    pub fn zinc_600() -> Hsla {
+        hsla(240.0 / 360.0, 0.05, 0.34, 1.0)
+    }
+
+    pub fn zinc_800() -> Hsla {
+        hsla(240.0 / 360.0, 0.04, 0.16, 1.0)
+    }
+
     pub fn zinc_900() -> Hsla {
         hsla(240.0 / 360.0, 0.06, 0.10, 1.0)
     }
 
-    pub fn amber_700() -> Hsla {
-        hsla(26.0 / 360.0, 0.90, 0.37, 1.0)
+    pub fn zinc_950() -> Hsla {
+        hsla(240.0 / 360.0, 0.10, 0.04, 1.0)
+    }
+
+    pub fn blue_600() -> Hsla {
+        hsla(221.0 / 360.0, 0.83, 0.53, 1.0)
     }
 }
 
@@ -57,10 +73,27 @@ pub fn light() -> Semantic {
         divider: palette::zinc_100(),
         track: palette::zinc_100(),
         track_hover: palette::zinc_200(),
-        selected: palette::zinc_900(),
+        selected: palette::blue_600(),
         selected_foreground: palette::white(),
-        accent: palette::amber_700(),
+        accent: palette::blue_600(),
         ring: palette::zinc_400(),
+    }
+}
+
+pub fn dark() -> Semantic {
+    Semantic {
+        page: palette::zinc_950(),
+        surface: palette::zinc_900(),
+        foreground: palette::zinc_50(),
+        muted_foreground: palette::zinc_400(),
+        border: palette::zinc_800(),
+        divider: palette::zinc_800(),
+        track: palette::zinc_900(),
+        track_hover: palette::zinc_800(),
+        selected: palette::blue_600(),
+        selected_foreground: palette::white(),
+        accent: palette::blue_600(),
+        ring: palette::zinc_600(),
     }
 }
 
