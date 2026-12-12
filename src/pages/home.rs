@@ -17,7 +17,6 @@ pub struct HomePage {
     sensor_filter: SensorFilter,
     fan: Entity<FanProvider>,
     sensors_scroll: ScrollHandle,
-    log_scroll: ScrollHandle,
     _fan_subscription: Subscription,
 }
 
@@ -30,7 +29,6 @@ impl HomePage {
             sensor_filter: SensorFilter::Active,
             fan,
             sensors_scroll: ScrollHandle::default(),
-            log_scroll: ScrollHandle::default(),
             _fan_subscription: fan_subscription,
         }
     }

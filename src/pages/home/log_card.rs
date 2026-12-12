@@ -3,9 +3,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::{
-    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-};
+use gpui_kit::prelude::{IntoElement, ParentElement, Styled};
 use gpui_kit::{ClickEvent, Context, div};
 
 use crate::components::ui::card::AppCard;
@@ -43,13 +41,10 @@ impl HomePage {
             )
             .child(
                 v_flex()
-                    .id("log-rows")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.log_scroll)
-                    .children(log.iter().map(|entry| log_row(entry, c)))
-                    .vertical_scrollbar(&self.log_scroll),
+                    .overflow_y_scrollbar()
+                    .children(log.iter().map(|entry| log_row(entry, c))),
             )
     }
 }
