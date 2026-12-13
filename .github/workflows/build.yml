@@ -65,7 +65,6 @@ jobs:
           cp "target/${{ matrix.target }}/release/thinkpad-fan-service" dist/
           cp packaging/systemd/thinkpad-fan.service dist/
           cp packaging/sysusers.d/thinkpad-fan.conf dist/
-          cp packaging/README.md dist/LINUX.md
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
