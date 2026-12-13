@@ -4,25 +4,13 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
 
-A small desktop app that takes over fan control on Lenovo ThinkPad laptops, showing
-live temperatures and letting you pick how the fan behaves.
-
-## About
-
-ThinkPad Fan reads the embedded controller (Windows) or `thinkpad_acpi` hwmon
-interfaces (Linux) and drives the fan directly instead of relying on the firmware
-curve. It ships as a tray application with a compact desktop window.
+A small desktop app to control Thinkpads Fan.
 
 **Features**
 
-- Live CPU and sensor temperatures, current fan speed, and the session's peak temperature.
+- Live CPU and sensor temperatures, current fan speed, and cpu max temperature.
 - Four operating modes, switchable from the window or the tray menu.
 - A configurable seven-step Smart curve with 3 °C hysteresis.
-- Tray icon coloured by the hottest sensor, with the temperature drawn on it.
-- Default and Compact layouts, dark and light themes, both remembered between runs.
-- Single instance: launching it again does not start a second copy.
-- Fail-safes: forces full speed at 90 °C, returns control to the BIOS after three
-  consecutive read failures, and restores the BIOS fan mode when the app exits.
 
 **Modes**
 
@@ -100,6 +88,8 @@ Linux archive also contains the privileged helper and its systemd unit.
    ```sh
    ./thinkpad-fan
    ```
+
+6. If write still failed, restart your system and try again.
 
 More detail about the service, socket permissions, and fallback behaviour is in
 [packaging/README.md](packaging/README.md).
