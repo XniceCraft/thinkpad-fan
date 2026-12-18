@@ -1,5 +1,7 @@
 use std::rc::Rc;
 
+#[cfg(target_os = "linux")]
+use gpui_kit::Decorations;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme, Icon, Sizable, Size, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::{
@@ -215,7 +217,7 @@ impl AppRoot {
         }
     }
 
-    fn title_bar(&self, cx: &App) -> impl IntoElement {
+    fn title_bar(&self, window: &Window, cx: &App) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
         let layout = self.home.read(cx).layout();
 
@@ -262,7 +264,9 @@ impl AppRoot {
                     .pl(space::lg())
                     .child(self.layout_switch(layout, cx))
                     .child(theme_toggle(cx))
-                    .child(window_controls(c)),
+                    .when(uses_custom_window_controls(window), |this| {
+                        this.child(window_controls(c))
+                    }),
             )
     }
 
@@ -323,7 +327,7 @@ impl AppRoot {
 }
 
 impl Render for AppRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
         let layout = self.home.read(cx).layout();
         let padding = match layout {
@@ -333,7 +337,7 @@ impl Render for AppRoot {
         v_flex()
             .size_full()
             .bg(c.page)
-            .child(self.title_bar(cx))
+            .child(self.title_bar(window, cx))
             .child(
                 div()
                     .id("app-content")
@@ -361,6 +365,18 @@ fn theme_toggle(cx: &App) -> impl IntoElement {
         IconName::Moon
     };
     AppIconButton::new("theme-toggle", icon).on_click(Rc::new(|_, _, cx| apply::toggle(cx)))
+}
+
+fn uses_custom_window_controls(window: &Window) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        matches!(window.window_decorations(), Decorations::Client { .. })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        true
+    }
 }
 
 fn window_controls(c: AppTokens) -> impl IntoElement {
