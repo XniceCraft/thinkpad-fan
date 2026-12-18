@@ -185,7 +185,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size::window_min_size()),
         titlebar: Some(TitlebarOptions {
-            title: Some("Thinkpad Fan".into()),
+            title: None,
             appears_transparent: true,
             traffic_light_position: None,
         }),
@@ -221,16 +221,7 @@ impl AppRoot {
         let c = *cx.global::<AppTokens>();
         let layout = self.home.read(cx).layout();
 
-        let brand = h_flex()
-            .items_center()
-            .gap(space::md())
-            .child(gpui_kit::img(icon::logo_image()).size(size::icon_button()))
-            .child(
-                div()
-                    .text_size(font_size::lg())
-                    .font_weight(font_weight::semibold())
-                    .child("Thinkpad Fan"),
-            );
+        let brand = gpui_kit::img(icon::logo_image()).size(size::icon_button());
 
         h_flex()
             .h(size::title_bar())
