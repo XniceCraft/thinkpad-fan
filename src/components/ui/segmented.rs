@@ -69,10 +69,10 @@ impl RenderOnce for AppSegmented {
                 .font_weight(font_weight::medium());
             segment = if selected {
                 segment
-                    .bg(c.surface)
-                    .text_color(c.foreground)
+                    .bg(c.selected)
+                    .text_color(c.selected_foreground)
                     .border_1()
-                    .border_color(c.border)
+                    .border_color(c.selected)
             } else {
                 segment
                     .text_color(c.muted_foreground)

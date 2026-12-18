@@ -11,11 +11,18 @@ use crate::theme::tokens::{AppTokens, radius, size};
 
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+#[derive(Clone, Copy)]
+pub enum IconButtonVariant {
+    Default,
+    PrimarySubtle,
+}
+
 #[derive(IntoElement)]
 pub struct AppIconButton {
     id: SharedString,
     icon: IconName,
     disabled: bool,
+    variant: IconButtonVariant,
     handler: Option<ClickHandler>,
 }
 
@@ -25,12 +32,18 @@ impl AppIconButton {
             id: id.into(),
             icon,
             disabled: false,
+            variant: IconButtonVariant::Default,
             handler: None,
         }
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub fn variant(mut self, variant: IconButtonVariant) -> Self {
+        self.variant = variant;
         self
     }
 
@@ -43,6 +56,15 @@ impl AppIconButton {
 impl RenderOnce for AppIconButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *cx.global::<AppTokens>();
+        let (background, border, text, hover_background) = match self.variant {
+            IconButtonVariant::Default => (None, c.border, c.foreground, c.track),
+            IconButtonVariant::PrimarySubtle => (
+                Some(c.accent_subtle),
+                c.accent.opacity(0.35),
+                c.accent,
+                c.accent.opacity(0.18),
+            ),
+        };
         let mut button = h_flex()
             .id(self.id)
             .size(size::control_small())
@@ -50,21 +72,26 @@ impl RenderOnce for AppIconButton {
             .justify_center()
             .rounded(radius::sm())
             .border_1()
-            .border_color(c.border)
+            .border_color(border)
             .text_color(if self.disabled {
                 c.muted_foreground
             } else {
-                c.foreground
+                text
             });
+        if let Some(background) = background
+            && !self.disabled
+        {
+            button = button.bg(background);
+        }
         if !self.disabled {
             let handler = self.handler;
-            button = button
-                .hover(|style| style.bg(c.track))
-                .on_click(move |event, window, cx| {
+            button = button.hover(|style| style.bg(hover_background)).on_click(
+                move |event, window, cx| {
                     if let Some(handler) = &handler {
                         handler(event, window, cx);
                     }
-                });
+                },
+            );
         }
         button.child(Icon::new(self.icon).with_size(Size::Small))
     }

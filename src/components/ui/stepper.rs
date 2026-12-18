@@ -3,7 +3,7 @@ use gpui_kit::component::h_flex;
 use gpui_kit::prelude::{IntoElement, ParentElement, RenderOnce, Styled};
 use gpui_kit::{App, SharedString, Window, div};
 
-use crate::components::ui::icon_button::{AppIconButton, ClickHandler};
+use crate::components::ui::icon_button::{AppIconButton, ClickHandler, IconButtonVariant};
 use crate::theme::tokens::{AppTokens, font_size, font_weight, size, space};
 
 #[derive(IntoElement)]
@@ -63,6 +63,7 @@ impl RenderOnce for AppStepper {
             SharedString::from(format!("{}-decrement", self.id)),
             IconName::Minus,
         )
+        .variant(IconButtonVariant::PrimarySubtle)
         .disabled(self.disabled || self.decrement_disabled);
         if let Some(handler) = self.on_decrement {
             decrement = decrement.on_click(handler);
@@ -71,6 +72,7 @@ impl RenderOnce for AppStepper {
             SharedString::from(format!("{}-increment", self.id)),
             IconName::Plus,
         )
+        .variant(IconButtonVariant::PrimarySubtle)
         .disabled(self.disabled || self.increment_disabled);
         if let Some(handler) = self.on_increment {
             increment = increment.on_click(handler);

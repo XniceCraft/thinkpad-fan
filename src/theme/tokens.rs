@@ -60,6 +60,7 @@ pub struct Semantic {
     pub selected: Hsla,
     pub selected_foreground: Hsla,
     pub accent: Hsla,
+    pub accent_subtle: Hsla,
     pub ring: Hsla,
 }
 
@@ -76,6 +77,7 @@ pub fn light() -> Semantic {
         selected: palette::blue_600(),
         selected_foreground: palette::white(),
         accent: palette::blue_600(),
+        accent_subtle: palette::blue_600().opacity(0.1),
         ring: palette::zinc_400(),
     }
 }
@@ -93,6 +95,7 @@ pub fn dark() -> Semantic {
         selected: palette::blue_600(),
         selected_foreground: palette::white(),
         accent: palette::blue_600(),
+        accent_subtle: palette::blue_600().opacity(0.1),
         ring: palette::zinc_600(),
     }
 }
@@ -110,6 +113,7 @@ pub struct AppTokens {
     pub selected: Hsla,
     pub selected_foreground: Hsla,
     pub accent: Hsla,
+    pub accent_subtle: Hsla,
 }
 
 impl AppTokens {
@@ -126,6 +130,7 @@ impl AppTokens {
             selected: semantic.selected,
             selected_foreground: semantic.selected_foreground,
             accent: semantic.accent,
+            accent_subtle: semantic.accent_subtle,
         }
     }
 }
