@@ -78,6 +78,21 @@ fn save(settings: Settings) -> Result<(), ConfigError> {
     save_to(&path, settings)
 }
 
+#[cfg(target_os = "linux")]
+fn config_path() -> io::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(dir).join("thinkpad-fan").join(FILE_NAME));
+    }
+    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(home)
+            .join(".config")
+            .join("thinkpad-fan")
+            .join(FILE_NAME));
+    }
+    Err(io::Error::other("neither XDG_CONFIG_HOME nor HOME is set"))
+}
+
+#[cfg(not(target_os = "linux"))]
 fn config_path() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     exe.parent()
@@ -120,6 +135,9 @@ fn save_to(path: &Path, settings: Settings) -> Result<(), ConfigError> {
         let _ = writeln!(content, "{LEVEL_MAX_KEY}={max}");
     } else {
         let _ = writeln!(content, "{LEVEL_MAX_KEY}=off");
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|source| ConfigError::Write { source })?;
     }
     fs::write(path, content).map_err(|source| ConfigError::Write { source })
 }
@@ -662,6 +680,20 @@ mod tests {
             assert!(path.ends_with(FILE_NAME));
             assert!(path.parent().is_some());
         }
+    }
+
+    #[test]
+    fn save_to_creates_missing_parent_directory() {
+        let dir =
+            std::env::temp_dir().join(format!("thinkpad-fan-config-dir-{}", std::process::id()));
+        let path = dir.join("nested").join(FILE_NAME);
+        let _ = fs::remove_dir_all(&dir);
+
+        let saved = save_to(&path, Settings::default());
+
+        assert!(saved.is_ok());
+        assert!(path.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+    systemd-sysusers
+    systemctl daemon-reload
+    systemctl enable --now thinkpad-fan.service || true
+
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ] && id "$SUDO_USER" >/dev/null 2>&1; then
+        if ! id -nG "$SUDO_USER" | tr ' ' '\n' | grep -qx "thinkpad-fan"; then
+            usermod -aG thinkpad-fan "$SUDO_USER"
+            echo "Added $SUDO_USER to the thinkpad-fan group. Log out and back in for group membership to take effect."
+        fi
+    else
+        echo "To allow a user to control the fan, run: sudo usermod -aG thinkpad-fan \$USER"
+    fi
+
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database -q /usr/share/applications || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    fi
+fi
+
+exit 0

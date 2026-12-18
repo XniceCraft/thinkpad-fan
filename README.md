@@ -23,8 +23,9 @@ A small desktop app to control Thinkpads Fan.
 
 **Configuration**
 
-Settings live in `thinkpad-fan.ini` next to the executable and are written as you
-change the theme or layout.
+Settings live in `thinkpad-fan.ini` (`~/.config/thinkpad-fan/thinkpad-fan.ini` on
+Linux, or next to the executable on Windows) and are written as you change the
+theme or layout.
 
 | Key                    | Values                 | Meaning                                        |
 | ---------------------- | ---------------------- | ---------------------------------------------- |
@@ -42,9 +43,9 @@ saved. The app is not affiliated with Lenovo and only supports ThinkPad hardware
 
 ## Installation
 
-Prebuilt archives are published on the
+Prebuilt packages and archives are published on the
 [Releases](https://github.com/XniceCraft/thinkpad-fan/releases/latest) page. The
-Linux archive also contains the privileged helper and its systemd unit.
+Linux `.deb` package also installs the privileged helper and its systemd unit.
 
 ### Windows
 
@@ -59,44 +60,31 @@ Linux archive also contains the privileged helper and its systemd unit.
 
 ### Linux
 
-1. Download `thinkpad-fan-linux-x86-64.zip` from Releases and extract it.
+1. Download `thinkpad-fan-linux-x86-64.deb` from Releases.
 2. Make sure `thinkpad_acpi` exposes fan control:
 
    ```sh
    ls /sys/class/hwmon/*/pwm1_enable
    ```
 
-3. Install and enable the helper from the extracted files:
+3. Install the `.deb` package (this installs `thinkpad-fan`, `thinkpad-fan-service`,
+   the systemd unit, desktop entry, and adds your `sudo` user to the `thinkpad-fan`
+   group):
 
    ```sh
-   sudo install -Dm755 thinkpad-fan-service /usr/lib/thinkpad-fan/thinkpad-fan-service
-   sudo install -Dm644 thinkpad-fan.conf /etc/sysusers.d/thinkpad-fan.conf
-   sudo install -Dm644 thinkpad-fan.service /etc/systemd/system/thinkpad-fan.service
-   sudo install -Dm644 thinkpad-fan.desktop /usr/share/applications/thinkpad-fan.desktop
-   sudo install -Dm644 thinkpad-fan.svg /usr/share/icons/hicolor/scalable/apps/thinkpad-fan.svg
-   sudo systemd-sysusers
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now thinkpad-fan
-   sudo update-desktop-database /usr/share/applications
-   sudo gtk-update-icon-cache /usr/share/icons/hicolor
+   sudo apt install ./thinkpad-fan-linux-x86-64.deb
    ```
 
-4. Allow your user to use the socket, then log back in:
+4. Log out and back in if this is the first install so group membership takes
+   effect (or restart your system if writes still fail), then launch
+   **ThinkPad Fan** from your app menu or run:
 
    ```sh
-   sudo usermod -aG thinkpad-fan "$USER"
+   thinkpad-fan
    ```
 
-5. Run the app without `sudo`:
-
-   ```sh
-   ./thinkpad-fan
-   ```
-
-6. If write still failed, restart your system and try again.
-
-More detail about the service, socket permissions, and fallback behaviour is in
-[packaging/README.md](packaging/README.md).
+More detail about the service, socket permissions, and manual setup from source is
+in [packaging/README.md](packaging/README.md).
 
 ### Build from source
 
