@@ -6718,7 +6718,9 @@ dependencies = [
 name = "thinkpad-fan"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "gpui-kit",
+ "image",
  "libloading",
  "thiserror 2.0.21",
  "tray-icon",

@@ -72,9 +72,13 @@ Linux archive also contains the privileged helper and its systemd unit.
    sudo install -Dm755 thinkpad-fan-service /usr/lib/thinkpad-fan/thinkpad-fan-service
    sudo install -Dm644 thinkpad-fan.conf /etc/sysusers.d/thinkpad-fan.conf
    sudo install -Dm644 thinkpad-fan.service /etc/systemd/system/thinkpad-fan.service
+   sudo install -Dm644 thinkpad-fan.desktop /usr/share/applications/thinkpad-fan.desktop
+   sudo install -Dm644 thinkpad-fan.svg /usr/share/icons/hicolor/scalable/apps/thinkpad-fan.svg
    sudo systemd-sysusers
    sudo systemctl daemon-reload
    sudo systemctl enable --now thinkpad-fan
+   sudo update-desktop-database /usr/share/applications
+   sudo gtk-update-icon-cache /usr/share/icons/hicolor
    ```
 
 4. Allow your user to use the socket, then log back in:
@@ -103,8 +107,9 @@ Requires a stable Rust toolchain.
 - **Linux**: install the build dependencies, build with
   `cargo build --release`, then install the helper with the commands above,
   replacing the file names with `target/release/thinkpad-fan-service`,
-  `packaging/sysusers.d/thinkpad-fan.conf`, and
-  `packaging/systemd/thinkpad-fan.service`.
+  `packaging/sysusers.d/thinkpad-fan.conf`,
+  `packaging/systemd/thinkpad-fan.service`,
+  `packaging/thinkpad-fan.desktop`, and `assets/logo.svg`.
 
 Linux build dependencies (Debian/Ubuntu package names):
 

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ThinkPad Fan
+GenericName=Fan Controller
+Comment=Control fan speed and monitor temperatures on Lenovo ThinkPad laptops
+Exec=thinkpad-fan
+TryExec=thinkpad-fan
+Icon=thinkpad-fan
+Terminal=false
+Categories=System;Monitor;Utility;
+Keywords=fan;temperature;thinkpad;cooling;
+StartupNotify=true
+StartupWMClass=thinkpad-fan

@@ -5,6 +5,7 @@ mod components;
 mod config;
 #[cfg(windows)]
 mod elevate;
+mod icon;
 mod instance;
 mod pages;
 #[cfg(any(windows, target_os = "linux"))]

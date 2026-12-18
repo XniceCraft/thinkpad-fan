@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use crate::components::ui::icon_button::AppIconButton;
 use crate::config::{self, Settings};
+use crate::icon;
 use crate::logic::smart_curve::SmartCurve;
 use crate::pages::home::HomePage;
 use crate::providers::fan::FanProvider;
@@ -186,6 +187,8 @@ pub fn window_options(cx: &App) -> WindowOptions {
             appears_transparent: true,
             traffic_light_position: None,
         }),
+        icon: icon::window_icon(),
+        app_id: Some("thinkpad-fan".into()),
         ..WindowOptions::default()
     }
 }
@@ -216,12 +219,16 @@ impl AppRoot {
         let c = *cx.global::<AppTokens>();
         let layout = self.home.read(cx).layout();
 
-        let brand = h_flex().items_center().gap(space::md()).child(
-            div()
-                .text_size(font_size::lg())
-                .font_weight(font_weight::semibold())
-                .child("Thinkpad Fan"),
-        );
+        let brand = h_flex()
+            .items_center()
+            .gap(space::md())
+            .child(gpui_kit::img(icon::logo_image()).size(size::icon_button()))
+            .child(
+                div()
+                    .text_size(font_size::lg())
+                    .font_weight(font_weight::semibold())
+                    .child("Thinkpad Fan"),
+            );
 
         h_flex()
             .h(size::title_bar())

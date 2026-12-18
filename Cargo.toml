@@ -9,7 +9,11 @@ path = "src/service.rs"
 
 [dependencies]
 gpui-kit = "0.13.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
 thiserror = "2"
+
+[build-dependencies]
+embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8"
