@@ -46,20 +46,31 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Set build profile
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "BUILD_PROFILE=release" >> "$GITHUB_ENV"
+            echo "CARGO_PROFILE_FLAG=--release" >> "$GITHUB_ENV"
+          else
+            echo "BUILD_PROFILE=debug" >> "$GITHUB_ENV"
+            echo "CARGO_PROFILE_FLAG=" >> "$GITHUB_ENV"
+          fi
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}-${{ env.BUILD_PROFILE }}
 
-      - name: Build release binary
-        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Build binary
+        run: cargo build ${{ env.CARGO_PROFILE_FLAG }} --locked --target ${{ matrix.target }}
 
       - name: Package Windows binary
         if: runner.os == 'Windows'
         shell: bash
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" dist/
+          cp "target/${{ matrix.target }}/${BUILD_PROFILE}/${{ matrix.binary }}" dist/
 
       - name: Package Linux .deb
         if: runner.os == 'Linux'
@@ -72,8 +83,8 @@ jobs:
           fi
           rm -rf pkg dist
           mkdir -p pkg/DEBIAN dist
-          install -Dm755 "target/${{ matrix.target }}/release/thinkpad-fan" pkg/usr/bin/thinkpad-fan
-          install -Dm755 "target/${{ matrix.target }}/release/thinkpad-fan-service" pkg/usr/lib/thinkpad-fan/thinkpad-fan-service
+          install -Dm755 "target/${{ matrix.target }}/${BUILD_PROFILE}/thinkpad-fan" pkg/usr/bin/thinkpad-fan
+          install -Dm755 "target/${{ matrix.target }}/${BUILD_PROFILE}/thinkpad-fan-service" pkg/usr/lib/thinkpad-fan/thinkpad-fan-service
           install -Dm644 packaging/sysusers.d/thinkpad-fan.conf pkg/usr/lib/sysusers.d/thinkpad-fan.conf
           install -Dm644 packaging/systemd/thinkpad-fan.service pkg/lib/systemd/system/thinkpad-fan.service
           install -Dm644 packaging/thinkpad-fan.desktop pkg/usr/share/applications/thinkpad-fan.desktop
@@ -97,6 +108,7 @@ jobs:
           cp "${{ matrix.asset }}" dist/
 
       - name: Upload artifact
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
