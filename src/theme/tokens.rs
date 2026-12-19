@@ -318,4 +318,16 @@ pub mod size {
     pub fn sensor_temp_column() -> Pixels {
         px(44.0)
     }
+
+    pub fn settings_dialog_width() -> Pixels {
+        px(520.0)
+    }
+
+    pub fn eq_band_min_width() -> Pixels {
+        px(32.0)
+    }
+
+    pub fn eq_slider_height() -> Pixels {
+        px(100.0)
+    }
 }

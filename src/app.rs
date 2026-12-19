@@ -19,6 +19,7 @@ use crate::config::{self, Settings};
 use crate::icon;
 use crate::logic::smart_curve::SmartCurve;
 use crate::pages::home::HomePage;
+use crate::pages::settings;
 use crate::providers::fan::FanProvider;
 use crate::theme::apply;
 use crate::theme::tokens::{AppTokens, font_size, font_weight, radius, size, space};
@@ -255,6 +256,7 @@ impl AppRoot {
                     .pl(space::lg())
                     .child(self.layout_switch(layout, cx))
                     .child(theme_toggle(cx))
+                    .child(settings_button())
                     .when(uses_custom_window_controls(window), |this| {
                         this.child(window_controls(c))
                     }),
@@ -356,6 +358,11 @@ fn theme_toggle(cx: &App) -> impl IntoElement {
         IconName::Moon
     };
     AppIconButton::new("theme-toggle", icon).on_click(Rc::new(|_, _, cx| apply::toggle(cx)))
+}
+
+fn settings_button() -> impl IntoElement {
+    AppIconButton::new("settings-button", IconName::Settings)
+        .on_click(Rc::new(|_, window, cx| settings::open(window, cx)))
 }
 
 fn uses_custom_window_controls(window: &Window) -> bool {

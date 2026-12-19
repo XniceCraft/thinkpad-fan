@@ -21,6 +21,7 @@ pub enum Action {
 pub enum Command {
     SetMode(Mode),
     SetManualLevel(FanLevel),
+    SetSmartCurve(SmartCurve),
     ClearLog,
     Stop,
 }
@@ -114,6 +115,7 @@ impl FanCore {
         match command {
             Command::SetMode(mode) => self.set_mode(mode),
             Command::SetManualLevel(level) => self.set_manual_level(level),
+            Command::SetSmartCurve(curve) => self.set_smart_curve(curve),
             Command::ClearLog => {
                 self.log.clear();
                 Vec::new()
@@ -283,6 +285,16 @@ impl FanCore {
         self.manual_level = level;
         if self.mode == Mode::Manual && !self.failsafe_engaged {
             vec![Write::new(Action::SetLevel(level), Intent::Manual)]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn set_smart_curve(&mut self, curve: SmartCurve) -> Vec<Write> {
+        self.smart_curve = curve;
+        self.push_log(LogSource::Smart, "Updated fan curve".to_owned());
+        if self.mode == Mode::Smart && !self.failsafe_engaged {
+            self.apply_smart()
         } else {
             Vec::new()
         }
@@ -663,5 +675,18 @@ mod tests {
 
         assert_eq!(actions(&writes), [Action::SetLevel(level(3))]);
         assert_eq!(core.status().manual_level, level(3));
+    }
+
+    #[test]
+    fn smart_curve_update_recomputes_target_in_smart_mode() {
+        let mut core = core();
+        apply(&mut core, Reading::Fresh(snapshot(60)));
+        assert_eq!(core.status().smart_target, Some(Target::Level(level(4))));
+
+        let updated = SmartCurve::new([35, 40, 45, 50, 55, 60, 70], Some(90))
+            .unwrap_or_else(|| panic!("invalid test curve"));
+        let writes = core.apply_command(Command::SetSmartCurve(updated));
+
+        assert_eq!(actions(&writes), [Action::SetLevel(level(6))]);
     }
 }

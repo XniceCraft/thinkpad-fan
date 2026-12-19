@@ -176,6 +176,11 @@ impl FanProvider {
         Ok(())
     }
 
+    pub fn set_smart_curve(&mut self, curve: SmartCurve, cx: &mut Context<Self>) {
+        self.send(Command::SetSmartCurve(curve));
+        cx.notify();
+    }
+
     pub fn take_notices(&mut self) -> Vec<FanNotice> {
         self.notices.drain(..).collect()
     }

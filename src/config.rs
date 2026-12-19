@@ -69,6 +69,13 @@ pub fn update_layout(layout: Layout, cx: &mut App) -> Result<(), ConfigError> {
     save(settings)
 }
 
+pub fn update_smart(smart: SmartCurve, cx: &mut App) -> Result<(), ConfigError> {
+    let mut settings = *cx.global::<Settings>();
+    settings.smart = smart;
+    cx.set_global(settings);
+    save(settings)
+}
+
 pub fn reset() -> Result<(), ConfigError> {
     save(Settings::default())
 }
