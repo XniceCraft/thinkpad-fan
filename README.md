@@ -6,6 +6,13 @@
 
 A small desktop app to control Thinkpads Fan.
 
+## Preview
+
+![Dark Compact](assets/screenshot/dark-compact.png)
+![Light Compact](assets/screenshot/light-compact.png)
+![Dark Default](assets/screenshot/dark-default.png)
+![Light Default](assets/screenshot/light-default.png)
+
 ## Features
 
 - Live CPU and sensor temperatures, current fan speed, and cpu max temperature.
@@ -24,10 +31,12 @@ A small desktop app to control Thinkpads Fan.
 ## Configuration
 
 ### Linux
-`~/.config/thinkpad-fan/thinkpad-fan.ini`
-### Windows
-Next to the executable file.
 
+`~/.config/thinkpad-fan/thinkpad-fan.ini`
+
+### Windows
+
+Next to the executable file.
 
 | Key                    | Values                 | Meaning                                        |
 | ---------------------- | ---------------------- | ---------------------------------------------- |
@@ -41,7 +50,7 @@ invalid values, the app offers to reset it to defaults instead of starting with 
 broken configuration.
 
 Keep the executable in a directory you can write to, otherwise settings cannot be
-saved. 
+saved.
 
 ## Installation
 
@@ -83,6 +92,7 @@ Prebuilt packages and archives are published on the
    ```
 
 ### Build from source
+
 - **Windows**: build with `cargo build --release` and run
   `target\release\thinkpad-fan.exe`.
 - **Linux**: install the build dependencies, build with
@@ -93,6 +103,7 @@ Prebuilt packages and archives are published on the
   `packaging/thinkpad-fan.desktop`, and `assets/logo.svg`.
 
 ## Notice
+
 The app is not affiliated with Lenovo and only supports ThinkPad hardware.
 
 ## License
